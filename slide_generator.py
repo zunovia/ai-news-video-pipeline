@@ -37,6 +37,33 @@ _RUBY_RE = re.compile(
 # キーワード箇条書き: - **term**: desc
 _KEYWORD_ITEM_RE = re.compile(r"^-\s+\*\*(.+?)\*\*:\s*(.+)$", re.MULTILINE)
 
+# 画面（または overflow で切り取る親）から横にはみ出した文字を探す。描画後のページで実行し、
+# はみ出した文（ルビの読みを除いた本文）の一覧を返す。2026-11-09: 要点が右端で切れた件の再発検知。
+_OVERFLOW_JS = """() => {
+  const TOL = 4, found = [];
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n; (n = walker.nextNode());) {
+    const el = n.parentElement;
+    if (!el || !n.nodeValue.trim() || el.closest('script,style')) continue;
+    if (getComputedStyle(el).visibility === 'hidden') continue;
+    const range = document.createRange(); range.selectNodeContents(n);
+    const rects = [...range.getClientRects()].filter(r => r.width > 0 && r.height > 0);
+    if (!rects.length) continue;
+    let lo = 0, hi = window.innerWidth;
+    for (let a = el.parentElement; a; a = a.parentElement) {
+      if (getComputedStyle(a).overflowX === 'visible') continue;
+      const r = a.getBoundingClientRect(); lo = Math.max(lo, r.left); hi = Math.min(hi, r.right);
+    }
+    const left = Math.min(...rects.map(r => r.left)), right = Math.max(...rects.map(r => r.right));
+    if (right <= hi + TOL && left >= lo - TOL) continue;
+    const box = (el.closest('.pt,.hook,.topic-title,.src-title,.serif-card') || el).cloneNode(true);
+    box.querySelectorAll('rt').forEach(rt => rt.remove());
+    const text = box.textContent.replace(/\\s+/g, ' ').trim();
+    if (text && !found.includes(text)) found.push(text);
+  }
+  return found;
+}"""
+
 
 def format_date_display(date_str: str) -> str:
     """Convert YYYYMMDD to '2026年5月12日（月）' format."""
@@ -558,6 +585,7 @@ async def generate_slides_async(
     )
 
     used_variants: dict[str, str] = {}
+    overflow: list[dict] = []
     async with async_playwright() as p:
         browser = await p.chromium.launch()
         page = await browser.new_page(
@@ -615,8 +643,18 @@ async def generate_slides_async(
             output_path = images_dir / f"slide_{slide['number']}.png"
             await page.screenshot(path=str(output_path), full_page=False)
             logger.info("Generated slide: %s", output_path)
+            if shorts:
+                over = await page.evaluate(_OVERFLOW_JS)
+                if over:
+                    overflow.append({"topic": max(article_index, 1), "slide": slide["number"], "texts": over})
+                    logger.warning("Text overflows the screen on slide %s: %s", slide["number"], over)
 
         await browser.close()
+
+    # 画面からはみ出した文字（review_report の preflight が WARN にする）。毎回書き直して古い結果を残さない
+    if shorts and out_subdir is None:
+        overflow_path = state_dir / f"{news_json_path.stem.replace('news_', 'slide_overflow_', 1)}.json"
+        overflow_path.write_text(json.dumps(overflow, ensure_ascii=False, indent=2), encoding="utf-8")
 
     # どのトピックがどのデザインだったか（週次レビューで再生数と突き合わせる用）
     if used_variants and out_subdir is None:

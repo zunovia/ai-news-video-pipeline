@@ -165,6 +165,21 @@ def preflight(date_str: str, config: dict, topics: list[dict] | None = None,
     # 収集時の警告（取れないフィード・クラスタリング失敗・選定不足など。news JSON の collect_warnings）
     for w in _load_json(_news_path(state_dir, date_str, topic)).get("collect_warnings", []):
         add("WARN", 0, f"収集: {w.get('check', '')}", w.get("detail", ""))
+    # スライド描画時に見つけた、画面から横にはみ出した文字（slide_generator._OVERFLOW_JS）
+    overflow_path = state_dir / (_news_path(state_dir, date_str, topic).stem
+                                 .replace("news_", "slide_overflow_", 1) + ".json")
+    if overflow_path.exists():
+        try:
+            overflow = json.loads(overflow_path.read_text(encoding="utf-8"))
+        except (ValueError, OSError):
+            overflow = []
+        if not isinstance(overflow, list):
+            overflow = []
+        for o in overflow:
+            if not isinstance(o, dict):
+                continue
+            add("WARN", o.get("topic", 0), "画面から文字がはみ出している",
+                f"スライド{o.get('slide', '?')}: " + "／".join(o.get("texts", [])))
 
     for t in topics:
         i, hook = t["index"], t["hook_title"]

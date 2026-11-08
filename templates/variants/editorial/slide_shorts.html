@@ -149,7 +149,7 @@ body { width: 1080px; height: 1920px; font-family: 'Noto Sans JP', 'Yu Gothic', 
   padding: 0 6px;
 }
 .slide--cap .hook rt { font-size: 0.34em; }
-.slide--cap .hook, .point-card .pt, .slide--cap .topic-title, .slide--cap .src-title { word-break: auto-phrase; }
+.slide--cap .hook, .point-card .pt, .slide--cap .topic-title, .slide--cap .src-title { word-break: auto-phrase; overflow-wrap: anywhere; }
 /* 見出しの下に元記事タイトルを小さく添える（文脈補足＋見出しと字幕帯の間の余白を埋める） */
 .slide--cap .src-title {
   display: flex; gap: 16px; align-items: flex-start;
@@ -176,7 +176,7 @@ body { width: 1080px; height: 1920px; font-family: 'Noto Sans JP', 'Yu Gothic', 
   background: linear-gradient(135deg, var(--day-grad-start,#1565c0), var(--day-grad-end,#42a5f5));
   color: #fff; font-size: 40px; font-weight: 800;
 }
-.point-card .pt { font-size: 46px; font-weight: 700; color: var(--ink); line-height: 1.45; }
+.point-card .pt { font-size: 46px; font-weight: 700; color: var(--ink); line-height: 1.45; min-width: 0; }  /* flex の既定 min-width:auto だと auto-phrase の文が1行のまま右へはみ出す（2026-11-09） */
 .point-card .pt rt { font-size: 0.36em; }
 .slide--cap.slide--point .hero-small { margin: 0; }
 .slide--cap.slide--point .hero-small .hero-img { height: 520px; }
