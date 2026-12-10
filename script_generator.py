@@ -116,6 +116,17 @@ AI初心者の大人向けYouTubeチャンネル「ポンテのAI教室」で{to
 - 制限・注意点（「一般提供は未定」「一部の組織のみ」など）が要約にあれば1個はそれにする
 - 英語にカタカナ読みは付けない。カギ括弧・句点は使わない
 
+事実の強さのルール（見出し・セリフ・要点のすべてに適用。言い過ぎは視聴者の誤解になる）:
+- 元記事が「提訴した」「主張している」「発表した」「報じた」「可能性」「試算」「シナリオ」と
+  書いている段階のことを、確定した事実のように言わない
+  （✕「著作権侵害で確定」「AIが証明した」→ ○「〜と訴えた」「証明したと研究者が発表」）
+- 「最大」「約」「〜の場合」「一部」などの条件を落とさない（✕「76%減」→ ○「最大76%減」）
+- 数字は、元記事でその数字が指している対象のまま使う。別の出来事・別の会社・一部の数字を、
+  このニュース全体の数字のように言わない。「341%増える」を「341%に増える」と言い換えない
+- 元記事にない数字や期間（「24時間」「何十年」など）を、たとえや強調のために作らない
+- 「買った」「使っている」「提供を受けている」のような行為の種類を言い換えで変えない
+- 海外の機関・企業の話を「あなたの銀行」「あなたの年金」のように視聴者自身の話にすり替えない
+
 禁止フレーズ（これらや似た定型文を絶対に使わない）:
 - 「知れば知るほどおもしろくなるよね」「ポンテ、思わず目が丸くなっちゃったよ」
 - 「こういうニュースを知ってると、ちょっとかっこいいよね」「これからどうなるか楽しみだね」
@@ -505,7 +516,9 @@ def generate_article_scripts(
 FACTCHECK_SYSTEM_PROMPT = """\
 あなたはニュース動画の事実確認担当です。台本を書いた人とは別の、独立した確認役です。
 __CLEANING__
-台本の各項目を、与えられた「要約」「使える事実」だけと照合し、次に当たるものを指摘してください:
+台本の各項目を、与えられた「要約」「使える事実」「本文」だけと照合し、次に当たるものを指摘してください
+（「本文」は元記事の原文で、英語のこともある。要約と本文が食い違うときは本文を正とする。
+ 本文に書かれている事実・数字は「元記事にある」ものとして扱う）:
 - 元記事にない事実・数字・固有名詞・会社名
 - 元記事と矛盾する内容（数字の対象のすり替え、主語・対象の取り違え。
   例: 「500万行のコードを分析し493件の問題を発見」を「500万行のバグ」と言う、
@@ -515,6 +528,17 @@ __CLEANING__
 - 会計用語の取り違え（「負のフリーキャッシュフロー」「支出」「資金流出」を「赤字」と言う、
   売上を利益と言う など。「赤字」は元記事が損失と書いているときだけ正しい）
 - 合計の数字を1社の数字のように言う（「4社で7400億ドル」を「Googleが7400億ドル」と言う）
+- 主張・発表・提訴・報道・試算の段階のことを確定した事実として言う
+  （「提訴した」を「侵害で確定」、「証明したと発表（証明は未公開）」を「証明した」「証明成功」と言う）
+- 「最大」「約」「〜の場合のシナリオ」などの条件を落として言う（「最大76%減」を「76%減」）
+- 数字の対象・範囲の取り違え（別の出来事の数字をこのニュースの数字として出す、
+  一部の地域・製品の数字を会社全体の数字として言う、「341%増」を「341%に」と言う）
+- 行為の種類の取り違え（「計算能力の提供を受けている」を「チップを買っている」と言う、
+  「料金を比べ、一部を実際に試した」を「全部を試した」と言う）
+- 海外の機関や企業の話を、視聴者自身のこと（「あなたの銀行や年金」）のように言う
+- 意味が通らない・壊れた語句（「全記事モデル」のような、元記事にない造語）
+指摘は、台本に実際に書かれている文言だけを対象にする。problem には台本の該当箇所を「」で
+そのまま引用する（台本にない文言を指摘しない）。
 指摘しないもの: 口調、言い回し、わかりやすい言い換え、たとえ話、カッコ内の読みがな、
 文字数や要点の個数などの形式（形式は別の仕組みで確認する）。
 確認して問題がなかった項目は issues に入れない（「問題ない」「許容範囲」と書く指摘は出さない）。
@@ -533,6 +557,8 @@ __CLEANING__
 - hook_title: 15〜24文字の完結した見出し。読みがなのカッコ書きを付けない
 - points: ちょうど3個の配列。各8〜18文字の体言止め。読みがなを付けない
 - 漢字にふりがなを付けない
+- fix は必ず元の文と違う文にする（元の文をそのまま返さない）
+- 口調は元の文のまま（「〜なんだ」「〜だよ」）。です・ます調に変えない
 - 直せない（元記事に材料がない）場合は fix を空文字にする
 
 JSONのみで回答:
@@ -547,19 +573,53 @@ _SERIF_LIMITS = {"intro": _INTRO_TTS_LIMIT, "explanation": _EXPLANATION_TTS_LIMI
                  "insight": _INSIGHT_TTS_LIMIT}
 
 
+# 確認役に渡す本文の上限（文字）。要約だけでは「本文にある数字」を誤りと判定し、
+# 逆に本文と食い違う言い換え（買った⇔提供を受けた 等）を見逃していた（2026-12-09/10 実測）
+_FACTCHECK_BODY_CHARS = 6000
+
+
+def _factcheck_source_block(i: int, article: dict) -> str:
+    """確認役に渡す元記事の材料（要約・事実に加えて本文）."""
+    block = _article_source_block(i, article)
+    body = str(article.get("full_text") or "").strip()
+    if body:
+        block += "\n  本文:\n" + body[:_FACTCHECK_BODY_CHARS]
+    return block
+
+
 def _factcheck_call(client, script_articles: list[dict], articles: list[dict],
                     indices: list[int], max_tokens: int) -> dict[int, list[dict]]:
-    """指定記事を確認役に照合させ、{記事番号: [指摘]} を返す."""
-    parts = []
+    """指定記事を確認役に照合させ、{記事番号: [指摘]} を返す.
+
+    1記事ずつ呼ぶ（3記事まとめて渡すと、本文を足したぶん注意が散って見逃しが増えるため。
+    システムプロンプトはキャッシュされる）。
+    """
+    out: dict[int, list[dict]] = {i: [] for i in indices}
+    items: list = []
+    failed: dict[int, Exception] = {}
     for i in indices:
         sa = script_articles[i - 1]
         script = {k: sa.get(k, "") for k in _FACTCHECK_FIELDS}
-        parts.append(_article_source_block(i, articles[i - 1])
-                     + "\n  台本: " + json.dumps(script, ensure_ascii=False))
-    prompt = "次の台本を元記事と照合してください。\n\n" + "\n\n".join(parts)
-    data = _factcheck_generate(client, prompt, max_tokens)
-    out: dict[int, list[dict]] = {i: [] for i in indices}
-    for item in data.get("articles") or []:
+        prompt = ("次の台本を元記事と照合してください。\n\n"
+                  + _factcheck_source_block(i, articles[i - 1])
+                  + "\n  台本: " + json.dumps(script, ensure_ascii=False))
+        try:
+            data = _factcheck_generate(client, prompt, max_tokens)
+        except Exception as e:
+            # 1記事の失敗で、ほかの記事の確認結果まで捨てない（QA 2026-12-11）
+            failed[i] = e
+            continue
+        for item in data.get("articles") or []:
+            # 1記事しか渡していないので、番号が違っても（付け忘れでも）その記事の指摘として扱う
+            if isinstance(item, dict):
+                items.append(dict(item, index=i))
+    if failed and len(failed) == len(indices):
+        raise next(iter(failed.values()))
+    for i, e in failed.items():
+        logger.warning("Fact check: topic %d could not be checked: %s", i, e)
+        out[i].append({"field": "", "severity": "error", "fix": "",
+                       "problem": f"この記事の確認に失敗（未確認）: {e}"})
+    for item in items:
         try:
             idx = int(item.get("index"))
         except (TypeError, ValueError, AttributeError):
@@ -567,10 +627,10 @@ def _factcheck_call(client, script_articles: list[dict], articles: list[dict],
         if idx in out:
             # 自動修正・要確認にするのは誤り(error)だけ。細部(minor)まで直させると
             # 再確認のたびに数字や固有名詞が削られ、見出しがぼんやり劣化する（2026-10-23 実測）
-            out[idx] = [x for x in (item.get("issues") or [])
-                        if isinstance(x, dict) and x.get("field") in _FACTCHECK_FIELDS
-                        and x.get("severity", "error") != "minor"
-                        and not _is_format_only(x)]
+            out[idx] += [x for x in (item.get("issues") or [])
+                         if isinstance(x, dict) and x.get("field") in _FACTCHECK_FIELDS
+                         and x.get("severity", "error") != "minor"
+                         and not _is_format_only(x)]
     return out
 
 
@@ -604,6 +664,17 @@ def _keep_readings(text: str, script_article: dict) -> str:
     from slide_generator import _apply_ruby_dict, _extract_ruby_dict  # 循環import回避
     src = " ".join(str(script_article.get(k, "")) for k in ("intro", "explanation", "insight"))
     return _apply_ruby_dict(text, _extract_ruby_dict(src))
+
+
+def _same_text(field: str, fix, before) -> bool:
+    """修正案が元の文と実質同じか（読みがな・空白の違いは無視）."""
+    def norm(v) -> str:
+        if isinstance(v, list):
+            v = "／".join(str(x) for x in v)
+        return re.sub(r"\s+", "", strip_reading_parens(str(v or "")))
+    if field == "points" and isinstance(fix, list):
+        fix = normalize_points(fix)
+    return norm(fix) == norm(before)
 
 
 def _fix_is_usable(field: str, fix) -> bool:
@@ -649,6 +720,54 @@ def _shorten_fixes(client, items: list[dict], max_tokens: int) -> None:
             items[k - 1]["fix"] = f["fix"]
 
 
+def _factcheck_llm_config(llm_config: dict) -> dict:
+    """確認役だけ別のモデルにできるようにする（llm.<provider>.model_factcheck があれば使う）.
+
+    生成役と同じモデルだと同じ見落としをしやすい。未設定なら生成役と同じモデル。
+    """
+    provider = llm_config.get("provider", "gemini")
+    pcfg = llm_config.get(provider, {})
+    model = pcfg.get("model_factcheck")
+    if not model:
+        return llm_config
+    over = dict(pcfg, model=model)
+    if pcfg.get("via_factcheck"):  # "cli" = claude -p 経由（api_utils._generate_claude_cli）
+        over["via"] = pcfg["via_factcheck"]
+    return dict(llm_config, **{provider: over})
+
+
+class _FallbackClient:
+    """確認役の別モデルが使えないとき、生成役と同じモデルに切り替えて確認を続ける.
+
+    別モデルは経路が違う（claude -p など）ので、そこだけ落ちる日がありうる。
+    確認そのものを止めるより、いつものモデルで確認するほうがよい。
+    """
+
+    def __init__(self, primary, llm_config: dict):
+        self._primary, self._cfg, self._base = primary, llm_config, None
+        self.fell_back = ""  # 切り替えた理由（切り替えていなければ空）
+
+    def generate(self, system, prompt, max_tokens, temperature=None):
+        if self._primary is not None:
+            try:
+                return self._primary.generate(system, prompt, max_tokens, temperature=temperature)
+            except Exception as e:
+                logger.warning("Fact check: model_factcheck unavailable — falling back to the script model: %s", e)
+                self._primary = None
+                self.fell_back = str(e)[:200]
+        if self._base is None:
+            from api_utils import LLMClient
+            self._base = LLMClient(self._cfg)
+        return self._base.generate(system, prompt, max_tokens, temperature=temperature)
+
+
+def _add_unresolved(entry: dict, field: str, problem: str, suggestion="") -> None:
+    """要確認に1件足す。同じ項目がすでに載っていれば重ねない（項目名なしは重ねてよい）."""
+    if field and any(u.get("field") == field for u in entry["unresolved"]):
+        return
+    entry["unresolved"].append({"field": field, "problem": problem, "suggestion": suggestion})
+
+
 def factcheck_and_fix(script_data: dict, articles: list[dict], llm_config: dict,
                       auto_fix: bool = True, client=None, max_fix_rounds: int = 2) -> dict:
     """台本を元記事と照合し、誤り・誇張は修正案で自動修正する.
@@ -661,7 +780,10 @@ def factcheck_and_fix(script_data: dict, articles: list[dict], llm_config: dict,
     """
     if client is None:
         from api_utils import LLMClient
-        client = LLMClient(llm_config)
+        fc_config = _factcheck_llm_config(llm_config)
+        client = LLMClient(fc_config)
+        if fc_config is not llm_config:
+            client = _FallbackClient(client, llm_config)
     max_tokens = llm_config.get(llm_config.get("provider", "gemini"), {}).get(
         "max_tokens_factcheck", 3000)
     sarts = script_data.get("articles", [])
@@ -677,9 +799,10 @@ def factcheck_and_fix(script_data: dict, articles: list[dict], llm_config: dict,
             issues = [dict(iss, index=i) for i, lst in found.items() for iss in lst]
             if rnd == rounds:  # 最後の確認: 残った指摘は人の確認へ
                 for iss in issues:
-                    report[iss["index"]]["unresolved"].append(
-                        {"field": iss["field"], "problem": iss.get("problem", ""),
-                         "suggestion": iss.get("fix") or ""})
+                    same = _fix_is_usable(iss["field"], iss.get("fix")) and _same_text(
+                        iss["field"], iss["fix"], sarts[iss["index"] - 1].get(iss["field"], ""))
+                    _add_unresolved(report[iss["index"]], iss["field"], iss.get("problem", ""),
+                                    "" if same else (iss.get("fix") or ""))
                 break
             # 修正案があるのにルール外の長さ → まとめて1回書き直させる
             too_long = [iss for iss in issues
@@ -697,6 +820,14 @@ def factcheck_and_fix(script_data: dict, articles: list[dict], llm_config: dict,
                 # 打ち消しうるので適用しない（再確認で残っていれば改めて指摘される）
                 if (i, field) in done_fields:
                     continue
+                if _fix_is_usable(field, fix) and _same_text(field, fix, sarts[i - 1].get(field, "")):
+                    # 確認役が元の文をそのまま返した（2026-12-09/10 に「直した」と記録されたが
+                    # 前後が同じだった）。直したことにせず、人の確認に回す
+                    # 同じ項目に別の使える修正案が続くことがあるので、ここでは項目を閉じない
+                    logger.info("Fact check: fix identical to original (topic %d %s) — left for review",
+                                i, field)
+                    iss["_same"] = True
+                    continue
                 if _fix_is_usable(field, fix):
                     done_fields.add((i, field))
                     before = sarts[i - 1].get(field, "")
@@ -713,10 +844,16 @@ def factcheck_and_fix(script_data: dict, articles: list[dict], llm_config: dict,
             # 直せなかった指摘: その記事を再確認しない（＝直していない）なら、ここで要確認に回す
             # （直した記事の指摘は次の再確認で、残っていれば改めて報告される）
             for iss in issues:
+                if iss.get("_same"):
+                    # 同じ項目を別の案で直せていれば、再確認に任せる
+                    if (iss["index"], iss["field"]) not in done_fields:
+                        _add_unresolved(report[iss["index"]], iss["field"],
+                                        "（確認役の修正案が元の文と同じで、直せていない）"
+                                        + str(iss.get("problem", "")))
+                    continue
                 if iss["index"] not in touched and not _fix_is_usable(iss["field"], iss.get("fix")):
-                    report[iss["index"]]["unresolved"].append(
-                        {"field": iss["field"], "problem": iss.get("problem", ""),
-                         "suggestion": iss.get("fix") or ""})
+                    _add_unresolved(report[iss["index"]], iss["field"], iss.get("problem", ""),
+                                    iss.get("fix") or "")
             if not touched:
                 break
             pending = touched
@@ -739,7 +876,11 @@ def factcheck_and_fix(script_data: dict, articles: list[dict], llm_config: dict,
         status = "ok"
     logger.info("Fact check: %s (fixed %d, unresolved %d)", status,
                 sum(len(a["fixed"]) for a in arts), sum(len(a["unresolved"]) for a in arts))
-    return {"status": status, "error": "", "articles": arts}
+    result = {"status": status, "error": "", "articles": arts}
+    if getattr(client, "fell_back", ""):
+        # 確認役の別モデルが使えず、生成役と同じモデルで確認した日を後から追えるようにする
+        result["verifier_fallback"] = client.fell_back
+    return result
 
 
 def _drop_last_sentence(text: str) -> str:

@@ -45,15 +45,18 @@ def _numbers(text: str) -> set[str]:
 
 
 def unsupported_numbers(article: dict, texts: list[str]) -> list[str]:
-    """題名・要点・セリフの数字のうち、元記事（タイトル・要約・事実）に無いものを返す.
+    """題名・要点・セリフの数字のうち、元記事（タイトル・要約・事実・本文）に無いものを返す.
 
     「500万行のバグ」のような数字の対象のすり替えは拾えないが、
     元記事に無い数字（LLMの作り話・桁違い）は機械的に確実に拾える。
+    本文（full_text）も元記事として見る: 要約に入らなかった本文の数字を使っただけで
+    警告になり、毎日の確認の手間になっていた（2026-12-09「11」、12-10「10.3」）。
     """
     source = " ".join([
         str(article.get("title_ja", "")), str(article.get("title", "")),
         str(article.get("summary_ja_long", "")), str(article.get("summary_ja", "")),
         " ".join(str(f) for f in article.get("facts") or []),
+        str(article.get("full_text", "") or ""),
     ])
     known = _numbers(source)
     # 英語原文の金額（$740 billion → 7400億）は正しい換算なので元記事にある数字として扱う
@@ -233,7 +236,8 @@ def render_review(date_str: str, topics: list[dict], checks: list[dict], meta: d
     lines = [
         f"# アップロード前の確認 {date_str}",
         "",
-        f"- 台本: **{meta.get('source', '?')}** ／ 事実確認: **{fc.get('status', '記録なし')}**",
+        f"- 台本: **{meta.get('source', '?')}** ／ 事実確認: **{fc.get('status', '記録なし')}**"
+        + ("（確認役の別モデルが使えず、台本と同じモデルで確認）" if fc.get("verifier_fallback") else ""),
         f"- プリフライト: **{'FAIL ' + str(len(fails)) + '件' if fails else 'FAILなし'}**"
         f" ／ 要確認(WARN) {len(warns)}件",
         "",

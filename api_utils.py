@@ -215,6 +215,53 @@ class LLMClient:
         self._client, self._client_token = client, token
         return client, changed
 
+    def _generate_claude_cli(self, system_prompt: str, user_prompt: str, model: str) -> str:
+        """Claude Code の `claude -p` 経由で呼ぶ（llm.claude.via = "cli"）.
+
+        サブスクリプションのログインを直接 API に使う経路では claude-haiku-4-5 しか通らない
+        （上位モデルは 429。2026-12-10 実測）。確認役だけ上位モデルにしたいときに使う。
+        道具なし・設定なし（--tools "" --safe-mode --strict-mcp-config）で、文章を返すだけ。
+        """
+        import json as _json
+        import os
+        import shutil
+        import subprocess
+
+        import tempfile
+
+        shim = shutil.which("claude") or "claude"
+        exe = Path(shim).parent / "node_modules" / "@anthropic-ai" / "claude-code" / "bin" / "claude.exe"
+        # システムプロンプトはファイルで渡す: claude.exe が無く .cmd 経由になると、引数の中の
+        # 改行や % & が cmd.exe に解釈されて壊れるため（QA 2026-12-11）
+        with tempfile.NamedTemporaryFile("w", suffix=".txt", encoding="utf-8", delete=False) as f:
+            f.write(system_prompt)
+            sys_file = f.name
+        cmd = [str(exe) if exe.exists() else shim, "-p", "--model", model, "--tools", "",
+               "--strict-mcp-config", "--safe-mode", "--no-session-persistence",
+               "--output-format", "json", "--system-prompt-file", sys_file]
+        env = {k: v for k, v in os.environ.items() if k != "CLAUDECODE"}
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        try:
+            r = subprocess.run(cmd, input=user_prompt, capture_output=True, text=True, encoding="utf-8",
+                               errors="replace",
+                               timeout=int(self.config.get("claude", {}).get("cli_timeout_sec", 300)),
+                               env=env, creationflags=flags)
+        finally:
+            try:
+                os.unlink(sys_file)
+            except OSError:
+                pass
+        try:
+            data = _json.loads(r.stdout) if r.stdout.strip().startswith("{") else {}
+        except ValueError:
+            data = {}
+        if not isinstance(data, dict):
+            data = {}
+        if r.returncode or data.get("is_error") or not isinstance(data.get("result"), str):
+            raise RuntimeError(
+                f"claude -p failed (exit {r.returncode}): {(r.stderr or str(data.get('result', '')))[:300]}")
+        return data["result"].strip()
+
     def _generate_claude(
         self,
         system_prompt: str,
@@ -226,6 +273,8 @@ class LLMClient:
 
         claude_cfg = self.config.get("claude", {})
         model = claude_cfg.get("model", "claude-haiku-4-5")
+        if claude_cfg.get("via") == "cli":
+            return self._generate_claude_cli(system_prompt, user_prompt, model)
         client, _ = self._claude_client()
 
         # anthropic SDK 1.x は temperature 引数を削除済み。受け付ける旧世代モデル

@@ -281,8 +281,10 @@ art = {"title_ja": "OpenAIが家族向けChatGPTを発表", "summary_ja": "家�
        "summary_ja_long": "OpenAIが家族向けのChatGPTプランを発表した。", "link": "https://example.com/n1"}
 tmeta = generate_topic_shorts_metadata("20260716", config, art, "【朗報】家族向けChatGPT登場", 1)
 check("トピックメタ: フックがタイトル先頭", tmeta["title"].startswith("【朗報】"), tmeta["title"])
-check("トピックメタ: 固定4タグ＋エンティティ1つ以内",
-      "#ai #news #shorts #short" in tmeta["title"] and tmeta["title"].count("#") in (4, 5), tmeta["title"])
+_extra_tags = int(config.get("youtube", {}).get("title_extra_hashtags", 2))
+check("トピックメタ: 固定4タグ＋関連タグは設定の数以内",
+      "#ai #news #shorts #short" in tmeta["title"]
+      and 4 <= tmeta["title"].count("#") <= 4 + _extra_tags, tmeta["title"])
 check("トピックメタ: kind=shorts_topic1", tmeta["kind"] == "shorts_topic1")
 check("トピックメタ: 元記事リンク", "https://example.com/n1" in tmeta["description"])
 check("トピックメタ: VOICEVOXクレジットなし", "VOICEVOX" not in tmeta["description"])
@@ -315,7 +317,8 @@ tmeta_ent = generate_topic_shorts_metadata(
     "【朗報】家族向けChatGPT登場", 1)
 check("SEOタイトル: エンティティハッシュタグ", "#ChatGPT" in tmeta_ent["title"] or "#OpenAI" in tmeta_ent["title"],
       tmeta_ent["title"])
-check("SEOタイトル: 固定4タグ＋エンティティ1つ", tmeta_ent["title"].count("#") == 5, tmeta_ent["title"])
+check("SEOタイトル: 固定4タグ＋関連タグは設定の数以内",
+      5 <= tmeta_ent["title"].count("#") <= 4 + _extra_tags, tmeta_ent["title"])
 check("SEOタグ: エンティティが先頭", tmeta_ent["tags"][0] in ("ChatGPT", "OpenAI"), str(tmeta_ent["tags"][:4]))
 check("SEOタグ: 15個以内", len(tmeta_ent["tags"]) <= 15, str(len(tmeta_ent["tags"])))
 check("SEO説明文: 末尾ハッシュタグ行なし", "#生成AI" not in tmeta_ent["description"]
@@ -744,6 +747,131 @@ _rep = factcheck_and_fix(_sd, _src, {"provider": "claude"}, client=_FakeLLM([
     {"articles": [{"index": 1, "issues": [{"field": "intro", "severity": "error", "problem": "p", "fix": ""}]}]}]))
 check("事実確認: 修正案のない誤りは要確認に残す",
       _rep["status"] == "unresolved" and _rep["articles"][0]["unresolved"][0]["field"] == "intro")
+# 14-3b. 2026-12-10: 元の文と同じ「修正」は直したことにしない／本文も照合／1記事ずつ／確認役のモデル
+from script_generator import _factcheck_llm_config, _factcheck_source_block, _same_text
+_same_intro = "OpenAI(オープンエーアイ)の研究で、人間なら1年かかる分析が32分で終わったんだ！"
+_sd = {"articles": [dict(_ok14, intro=_same_intro)]}
+_before14 = dict(_sd["articles"][0])
+_rep = factcheck_and_fix(_sd, _src, {"provider": "claude"}, client=_FakeLLM([
+    {"articles": [{"index": 1, "issues": [{"field": "intro", "severity": "error", "problem": "数カ月から1年",
+                                            "fix": "OpenAIの研究で、人間なら1年かかる分析が32分で終わったんだ！"}]}]}]))
+check("事実確認: 元の文と同じ修正案は適用せず要確認にする（直したと記録しない）",
+      _rep["status"] == "unresolved" and not _rep["articles"][0]["fixed"]
+      and len(_rep["articles"][0]["unresolved"]) == 1 and _sd["articles"][0] == _before14, repr(_rep))
+check("同文判定: 読みがな・空白の違いは同じ、要点の配列も比べる",
+      _same_text("intro", "OpenAI が 来た", "OpenAI(オープンエーアイ)が来た")
+      and _same_text("points", ["要点その1です", "要点その2です", "要点その3です"],
+                     ["要点その1です", "要点その2です", "要点その3です"])
+      and not _same_text("intro", "証明したと発表", "証明した"))
+_blk = _factcheck_source_block(1, {"title_ja": "t", "summary_ja_long": "要約", "full_text": "本文の数字は11種類。" + "x" * 9000})
+check("事実確認: 確認役の材料に本文を足す（上限あり）",
+      "本文:" in _blk and "11種類" in _blk and len(_blk) < 6200
+      and "本文:" not in _factcheck_source_block(1, {"title_ja": "t", "summary_ja_long": "要約"}), str(len(_blk)))
+_sd = {"articles": [dict(_ok14), dict(_ok14)]}
+_fake2 = _FakeLLM([{"articles": [{"index": 1, "issues": []}]},
+                   {"articles": [{"index": 1, "issues": [{"field": "intro", "severity": "error",
+                                                          "problem": "p", "fix": ""}]}]}])
+_rep = factcheck_and_fix(_sd, _src * 2, {"provider": "claude"}, client=_fake2, auto_fix=False)
+check("事実確認: 1記事ずつ呼び、番号がずれた応答もその記事の指摘として扱う",
+      len(_fake2.calls) == 2 and "ニュース1:" in _fake2.calls[0]["prompt"]
+      and "ニュース2:" in _fake2.calls[1]["prompt"] and "ニュース1:" not in _fake2.calls[1]["prompt"]
+      and not _rep["articles"][0]["unresolved"] and len(_rep["articles"][1]["unresolved"]) == 1, repr(_rep))
+_lc = {"provider": "claude", "claude": {"model": "m-gen", "model_factcheck": "m-check", "auth_mode": "subscription"}}
+check("事実確認: 確認役だけ別モデルにできる（未設定なら同じ・元の設定は変えない）",
+      _factcheck_llm_config(_lc)["claude"]["model"] == "m-check" and _lc["claude"]["model"] == "m-gen"
+      and _factcheck_llm_config(_lc)["claude"]["auth_mode"] == "subscription"
+      and _factcheck_llm_config({"provider": "claude", "claude": {"model": "m-gen"}})["claude"]["model"] == "m-gen")
+check("事実確認: 確認役の経路（via_factcheck）を引き継ぐ",
+      _factcheck_llm_config(dict(_lc, claude=dict(_lc["claude"], via_factcheck="cli")))["claude"]["via"] == "cli"
+      and "via" not in _factcheck_llm_config(_lc)["claude"])
+from script_generator import _FallbackClient
+import api_utils as _au14
+_orig14 = _au14.LLMClient
+_base14 = _FakeLLM(["base-1", "base-2"])
+_au14.LLMClient = lambda cfg: _base14
+try:
+    _fb = _FallbackClient(_FakeLLM([RuntimeError("cli down")]), {"provider": "claude"})
+    _r14 = [_fb.generate("s", "p", 10, temperature=0), _fb.generate("s", "p", 10, temperature=0)]
+finally:
+    _au14.LLMClient = _orig14
+check("事実確認: 別モデルが落ちたら生成役のモデルに切り替えて確認を続ける",
+      _r14 == ["base-1", "base-2"] and _base14.calls[0]["temperature"] == 0, repr(_r14))
+import subprocess as _sp14
+_orig_run14, _seen14 = _sp14.run, {}
+class _R14:
+    returncode = 0; stderr = ""; stdout = _json.dumps({"result": " {\"ok\": true} ", "is_error": False})
+def _fake_run14(cmd, **kw):
+    _seen14.update(cmd=cmd, input=kw.get("input"), env=kw.get("env"),
+                   sys=Path(cmd[cmd.index("--system-prompt-file") + 1]).read_text(encoding="utf-8"))
+    return _R14()
+_sp14.run = _fake_run14
+try:
+    _cli_out = _au14.LLMClient({"provider": "claude", "claude": {"model": "m-x", "via": "cli", "auth_mode": "subscription"}}
+                               ).generate("SYS", "USER", 100, temperature=0)
+    _R14.returncode = 1
+    try:
+        _au14.LLMClient({"provider": "claude", "claude": {"model": "m-x", "via": "cli", "auth_mode": "subscription"}}
+                        ).generate("SYS", "USER", 100)
+        _cli_err = False
+    except RuntimeError:
+        _cli_err = True
+finally:
+    _sp14.run = _orig_run14
+_c14 = _seen14.get("cmd", [])
+check("LLM: via=cli は claude -p を道具なし・安全モードで呼び、結果の文章を返す。失敗は例外",
+      _cli_out == '{"ok": true}' and "-p" in _c14 and _c14[_c14.index("--model") + 1] == "m-x"
+      and _c14[_c14.index("--tools") + 1] == "" and "--safe-mode" in _c14 and "--strict-mcp-config" in _c14
+      and _seen14.get("sys") == "SYS" and not Path(_c14[_c14.index("--system-prompt-file") + 1]).exists()
+      and _seen14["input"] == "USER"
+      and "CLAUDECODE" not in _seen14["env"] and _cli_err, repr(_c14)[:300])
+# QA 2026-12-11 の指摘
+_iss_same = {"field": "intro", "severity": "error", "problem": "同文", "fix": "OpenAIの研究で、人間なら1年かかる分析が32分で終わったんだ！"}
+_iss_title = {"field": "hook_title", "severity": "error", "problem": "題名", "fix": "数千のAIがマウス脳データを32分で分析"}
+_sd = {"articles": [dict(_ok14, intro=_same_intro, hook_title="数千のAIが脳を32分で解析")]}
+_rep = factcheck_and_fix(_sd, _src, {"provider": "claude"}, client=_FakeLLM([
+    {"articles": [{"index": 1, "issues": [_iss_same, _iss_title]}]},
+    {"articles": [{"index": 1, "issues": [_iss_same]}]},
+    {"articles": [{"index": 1, "issues": [_iss_same]}]}]))
+check("事実確認: 同文の指摘が再確認で繰り返されても要確認は1件（二重に載せない）",
+      [u["field"] for u in _rep["articles"][0]["unresolved"]] == ["intro"]
+      and len(_rep["articles"][0]["fixed"]) == 1, repr(_rep))
+_sd = {"articles": [dict(_ok14, intro=_same_intro)]}
+_rep = factcheck_and_fix(_sd, _src, {"provider": "claude"}, client=_FakeLLM([
+    {"articles": [{"index": 1, "issues": [_iss_same, dict(_iss_same, fix="OpenAIの研究で、人間なら数カ月から1年かかる分析が32分で終わったんだ！")]}]},
+    {"articles": [{"index": 1, "issues": []}]}]))
+check("事実確認: 同じ項目に同文の案と使える案が並んだら、使える案を採る",
+      "数カ月" in _sd["articles"][0]["intro"] and _rep["status"] == "fixed", repr(_rep))
+_sd = {"articles": [dict(_ok14), dict(_ok14), dict(_ok14)]}
+_rep = factcheck_and_fix(_sd, _src * 3, {"provider": "claude"}, auto_fix=False, client=_FakeLLM([
+    {"articles": [{"index": 1, "issues": [{"field": "intro", "severity": "error", "problem": "p1", "fix": ""}]}]},
+    RuntimeError("boom"),
+    {"articles": [{"index": 1, "issues": []}]}]))
+check("事実確認: 1記事の確認が失敗しても、ほかの記事の指摘は残し、失敗した記事は要確認にする",
+      _rep["status"] == "unresolved" and _rep["articles"][0]["unresolved"][0]["problem"] == "p1"
+      and "確認に失敗" in _rep["articles"][1]["unresolved"][0]["problem"]
+      and not _rep["articles"][2]["unresolved"], repr(_rep))
+_fb2 = _FallbackClient(_FakeLLM([RuntimeError("cli down")]), {"provider": "claude"})
+_au14.LLMClient = lambda cfg: _FakeLLM([{"articles": [{"index": 1, "issues": []}]}])
+try:
+    _rep = factcheck_and_fix({"articles": [dict(_ok14)]}, _src, {"provider": "claude"}, client=_fb2)
+finally:
+    _au14.LLMClient = _orig14
+check("事実確認: 別モデルから切り替えた日は記録に残す",
+      _rep["status"] == "ok" and "cli down" in _rep.get("verifier_fallback", ""), repr(_rep))
+check("プロンプト: 主張と事実を分ける規則（台本役・確認役）",
+      "事実の強さのルール" in _SPT and "確定した事実のように言わない" in _SPT
+      and "主張・発表・提訴・報道・試算の段階" in FACTCHECK_SYSTEM_PROMPT
+      and "fix は必ず元の文と違う文にする" in FACTCHECK_SYSTEM_PROMPT)
+try:
+    _SPT.format(topic="AI", cleaning="c")
+    check("プロンプト: 台本役のテンプレートが format できる（波括弧の混入なし）", True)
+except Exception as _e:
+    check("プロンプト: 台本役のテンプレートが format できる（波括弧の混入なし）", False, repr(_e))
+from review_report import unsupported_numbers as _un
+check("数字チェック: 本文にある数字は警告しない・どこにもない数字は警告する",
+      _un({"title_ja": "t", "summary_ja_long": "28モデルを比較", "full_text": "11種類のモデルで実際に生成した"},
+          ["28種類を比べ11種類で試し、24時間動く"]) == ["24"])
+
 check("プロンプト: 台本役・確認役にクリーニングの差し込み口",
       "{cleaning}" in _SPT and "__CLEANING__" in FACTCHECK_SYSTEM_PROMPT)
 check("プロンプト: 題名に読みを付けない規則", "読みがなのカッコ書きを付けない" in _SPT)

@@ -1330,7 +1330,9 @@ def deduplicate_stories_against_past(
 
         client = LLMClient(llm_config)
         provider_cfg = llm_config.get(llm_config.get("provider", "gemini"), {})
-        max_tokens = max(provider_cfg.get("max_tokens_scoring", 200), 400)
+        # 400 だと、同じ話が多い日に JSON が途中で切れて簡易判定に落ちた（2026-12-10 実測:
+        # 「Expecting ',' delimiter … char 791」）。余裕を持たせ、壊れていたら1回だけやり直す
+        max_tokens = max(provider_cfg.get("max_tokens_scoring", 200), 1500)
         # 題名だけを渡す（要約も添えると、テーマが近いだけの別の出来事を「同じ」とする誤りが増えた。2026-11-01 実測）
         past_lines = [f"P{i}. {e.get('title_ja') or e.get('title', '')}"
                       + (f" / {e['title']}" if e.get("title") and e.get("title_ja") else "")
@@ -1343,13 +1345,22 @@ def deduplicate_stories_against_past(
         user_prompt = ("過去に扱ったニュース:\n" + "\n".join(past_lines)
                        + "\n\n今日の候補:\n" + "\n".join(cand_lines))
         system = PAST_DEDUP_SYSTEM_PROMPT.replace("__CLEANING__", cleaning_short())
-        text = (client.generate(system, user_prompt, max_tokens, temperature=0) or "").strip()
-        if "{" not in text:
-            raise ValueError(f"No JSON in past-dedup response: {text[:100]}")
-        result = json.loads(text[text.index("{"):text.rindex("}") + 1])
+        result, last_err = None, None
+        for _attempt in range(2):
+            text = (client.generate(system, user_prompt, max_tokens, temperature=0) or "").strip()
+            try:
+                if "{" not in text:
+                    raise ValueError(f"No JSON in past-dedup response: {text[:100]}")
+                result = json.loads(text[text.index("{"):text.rindex("}") + 1])
+                if not isinstance(result.get("duplicates", []), list):
+                    raise ValueError("duplicates is not a list")
+                break
+            except ValueError as e:  # json.JSONDecodeError を含む
+                result, last_err = None, e
+                logger.info("Past-story dedup: malformed JSON, retrying once: %s", e)
+        if result is None:
+            raise ValueError(f"past-dedup JSON unreadable: {last_err}")
         raw = result.get("duplicates", [])
-        if not isinstance(raw, list):
-            raise ValueError("duplicates is not a list")
         for item in raw:
             if not isinstance(item, dict):
                 continue
