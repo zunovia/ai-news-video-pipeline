@@ -223,43 +223,44 @@ rt { font-size: 0.40em; font-weight: 400; color: inherit; opacity: .92; letter-s
   --deep: color-mix(in srgb, var(--day-accent, #1976d2) 80%, #000);
   --tint: color-mix(in srgb, var(--day-grad-end, #42a5f5) 26%, #ffffff);
   --tint2: color-mix(in srgb, var(--day-grad-start, #1565c0) 12%, #fffaf2);
-  display: block; background-color: #fffaf2;
+  --wash: color-mix(in srgb, var(--day-grad-end, #42a5f5) 62%, #fff3dc);
+  display: block; background-color: #fff6e8;
   background-image:
-    radial-gradient(circle at 92% 7%, var(--tint) 0 190px, transparent 191px),
-    radial-gradient(circle at -4% 52%, var(--tint2) 0 260px, transparent 261px),
-    radial-gradient(circle at 104% 70%, var(--tint) 0 150px, transparent 151px),
-    radial-gradient(color-mix(in srgb, var(--day-accent) 14%, transparent) 4px, transparent 4.5px);
-  background-size: 100% 100%, 100% 100%, 100% 100%, 64px 64px;
+    radial-gradient(circle at 96% 3%, rgba(255,255,255,.38) 0 210px, transparent 211px),
+    radial-gradient(circle at -6% 34%, rgba(255,255,255,.26) 0 250px, transparent 251px),
+    linear-gradient(180deg, var(--wash) 0, var(--wash) 560px, #fff6e8 1120px);
+  background-size: 100% 100%;
 }
 .cand-soft .pills { position: absolute; left: 48px; right: 48px; top: 204px; display: flex; align-items: center; gap: 16px; }
-.cand-soft .pill { background: #fff; color: var(--deep); font-size: 36px; font-weight: 800; padding: 10px 34px; border-radius: 999px; box-shadow: 0 8px 22px rgba(60,50,40,.14); border: 4px solid var(--tint); }
+.cand-soft .pill { background: #fff; color: var(--deep); font-size: 36px; font-weight: 800; padding: 10px 34px; border-radius: 999px; box-shadow: 0 8px 22px rgba(60,50,40,.16); }
 .cand-soft .pill.dt { margin-left: auto; font-size: 30px; font-weight: 700; color: var(--ink); }
 .cand-soft .stack { position: absolute; left: 48px; right: 48px; top: 300px; display: flex; flex-direction: column; }
-.cand-soft .hero { margin: 0 0 30px; border-radius: 56px; border: 10px solid #fff; box-shadow: 0 16px 36px rgba(60,50,40,.18); background: #fff; }
-.cand-soft .hero .hero-img { height: var(--hero-h, 420px); }
+.cand-soft .hero { margin: 26px 0 0; border-radius: 52px; border: 10px solid #fff; box-shadow: 0 16px 36px rgba(60,50,40,.18); background: #fff; }
+.cand-soft .hero .hero-img { height: var(--hero-h, 380px); }
 .cand-soft .source-chip { left: 22px; right: auto; bottom: 22px; background: #fff; color: var(--deep); font-size: 26px; font-weight: 800; padding: 8px 26px; backdrop-filter: none; box-shadow: 0 4px 12px rgba(0,0,0,.18); }
 .cand-soft .hook {
-  display: block; color: var(--ink); font-size: var(--hook-fs, 74px); font-weight: 800; line-height: 1.5; padding: 0;
-  background: none;
+  display: block; color: #fff; font-size: var(--hook-fs, 84px); font-weight: 900; line-height: 1.42; letter-spacing: .005em;
+  padding: 34px 40px 30px; border-radius: 52px; background: var(--deep);
+  box-shadow: 0 12px 0 color-mix(in srgb, var(--deep) 62%, #000), 0 26px 40px rgba(60,40,20,.22);
 }
+.cand-soft .hook rt { opacity: 1; font-weight: 500; }
 .cand-soft .hook-wrap { display: block; max-width: 700px; }
-.cand-soft .src-title { margin-top: 20px; font-size: 30px; font-weight: 500; line-height: 1.55; color: var(--muted); }
+.cand-soft .src-title { margin-top: 22px; font-size: 30px; font-weight: 500; line-height: 1.55; color: var(--ink); }
 .cand-soft .src-title .src-label { color: var(--deep); border-color: var(--deep); border-radius: 999px; padding: 2px 16px; }
 /* ポイント */
 .cand-soft.slide--point .stack { top: 300px; gap: 26px; }
-.cand-soft .topic-strip { border-radius: 44px; padding: 20px 26px; border: 6px solid var(--tint); box-shadow: 0 12px 28px rgba(60,50,40,.14); }
+.cand-soft .topic-strip { border-radius: 44px; padding: 20px 26px; border: 0; box-shadow: 0 12px 28px rgba(60,50,40,.14); }
 .cand-soft .topic-strip .topic-thumb { border-radius: 50%; width: 150px; height: 150px; border: 6px solid var(--tint); }
 .cand-soft .topic-strip .topic-kicker { color: var(--deep); }
 .cand-soft .topic-strip .topic-title { font-size: 34px; }
 .cand-soft .point-badge { align-self: flex-start; margin: 0; background: var(--deep); color: #fff; font-size: 44px; padding: 12px 40px; box-shadow: 0 8px 0 color-mix(in srgb, var(--deep) 55%, #fffaf2); }
 .cand-soft .points { gap: var(--pt-gap, 20px); }
-.cand-soft .point-card { border-radius: 44px; border: 6px solid var(--tint); padding: var(--pt-pad, 22px) 30px; gap: 26px; box-shadow: 0 10px 24px rgba(60,50,40,.12); }
+.cand-soft .point-card { border-radius: 44px; border: 0; border-left: 16px solid var(--deep); padding: var(--pt-pad, 22px) 30px; gap: 26px; box-shadow: 0 10px 24px rgba(60,50,40,.12); }
 .cand-soft .point-card .num { width: var(--num-size, 76px); height: var(--num-size, 76px); background: var(--deep); font-size: calc(var(--num-size, 76px) * .55); }
-.cand-soft .point-card .pt { font-size: var(--pt-fs, 50px); color: var(--ink); }
+.cand-soft .point-card .pt { font-size: var(--pt-fs, 52px); font-weight: 800; color: var(--ink); }
 .cand-soft .hero-small { margin: 0; }
 /* 字幕帯の背景（ポンテ＋字幕を載せる白い島）と、ポンテの後光 */
-.cand-soft .well { position: absolute; left: 20px; right: 20px; top: 1146px; height: 354px; border-radius: 56px; background: rgba(255,255,255,.66); border: 5px solid var(--tint); z-index: 1; }
-.cand-soft .halo { position: absolute; left: 6px; bottom: 424px; width: 226px; height: 226px; border-radius: 50%; background: var(--tint); z-index: 2; }
+.cand-soft .halo { position: absolute; left: 6px; bottom: 424px; width: 226px; height: 226px; border-radius: 50%; background: color-mix(in srgb, var(--day-grad-end, #42a5f5) 42%, #fff); z-index: 2; }
 .cand-soft .cap-ponte { left: 14px; bottom: 436px; width: 210px; z-index: 3; }
 .cand-soft .brandline { color: var(--deep); font-size: 30px; font-weight: 800; left: 20px; bottom: 372px; }
 </style>
@@ -320,17 +321,16 @@ rt { font-size: 0.40em; font-weight: 400; color: inherit; opacity: .92; letter-s
     <div class="hero hero-small"><img class="hero-img" src="{{ og_image }}" alt="記事画像"></div>
     {% endif %}
     {% else %}
+    <div class="hook">{% if hook_title %}{{ hook_title }}{% else %}{{ title }}{% endif %}</div>
     {% if og_image %}
     <div class="hero">
       <img class="hero-img" src="{{ og_image }}" alt="記事画像">
       {% if source_label %}<span class="source-chip">{{ source_label }}</span>{% endif %}
     </div>
     {% endif %}
-    <div class="hook">{% if hook_title %}{{ hook_title }}{% else %}{{ title }}{% endif %}</div>
     {% if hook_title %}<div class="src-title"><span class="src-label">元記事</span><span class="src-text">{{ title }}</span></div>{% endif %}
     {% endif %}
   </div>
-  <div class="well"></div>
   <div class="halo"></div>
   {% if ponte_image %}<img class="cap-ponte" src="{{ ponte_image }}" alt="ポンテ">{% endif %}
   <div class="brandline">{{ channel_name }}</div>
@@ -359,11 +359,13 @@ rt { font-size: 0.40em; font-weight: 400; color: inherit; opacity: .92; letter-s
     return v;
   }
   if (root.querySelector('.hook')) {
-    var h0 = 420;
-    var hero = shrink('--hero-h', h0, 340, 20, 'px');
-    var hook = shrink('--hook-fs', 74, 64, 4, 'px');
-    hero = shrink('--hero-h', hero, 260, 20, 'px');
-    shrink('--hook-fs', hook, 52, 4, 'px');
+    var h0 = 380;
+    var src0 = root.querySelector('.src-title');
+    var hero = shrink('--hero-h', h0, 280, 20, 'px');  /* 280 まで縮めれば3行の題名でも元記事の行が残る */
+    if (endY() > MAX && src0) src0.style.display = 'none';  /* 題名の大きさを元記事の行より優先する */
+    var hook = shrink('--hook-fs', 84, 72, 4, 'px');
+    hero = shrink('--hero-h', hero, 240, 20, 'px');
+    shrink('--hook-fs', hook, 56, 4, 'px');
     var src = root.querySelector('.src-title');
     if (endY() > MAX && src) src.style.display = 'none';
     // 余白が大きいときは画像を少し広げる（最大 +100px）
@@ -375,7 +377,7 @@ rt { font-size: 0.40em; font-weight: 400; color: inherit; opacity: .92; letter-s
     var f = 0;
     while (endY() > MAX && f < 12) {
       f++;
-      root.style.setProperty('--pt-fs', (50 - 3 * f) + 'px');
+      root.style.setProperty('--pt-fs', (52 - 3 * f) + 'px');
       root.style.setProperty('--pt-gap', Math.max(8, 20 - 2 * f) + 'px');
       root.style.setProperty('--pt-pad', Math.max(10, 22 - 3 * f) + 'px');
       root.style.setProperty('--num-size', Math.max(44, 76 - 6 * f) + 'px');

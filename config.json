@@ -69,8 +69,8 @@
     "credit": "Google Gemini TTS",
     "options": {
       "model": "gemini-3.8-flash-tts",
-      "voice": "Kore",
-      "style": "bright, friendly, upbeat news explainer, brisk pace",
+      "voice": "Leda",
+      "style": "soft, gentle and warm, kind and reassuring, like explaining to a friend, clear articulation, natural relaxed pace",
       "base_url": "http://localhost:50021",
       "speaker": 14
     }
