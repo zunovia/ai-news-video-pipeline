@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import subprocess
 from pathlib import Path
@@ -92,6 +93,71 @@ def generate_motion_clip(
     return output_path
 
 
+def generate_static_clip(
+    image_path: Path,
+    output_path: Path,
+    duration_sec: float,
+    resolution: tuple[int, int] | list[int],
+    fps: int = 30,
+) -> Path:
+    """動かさないクリップ（写真のないスライド用. 写真モードでは文字だけの画面は止めておく）."""
+    width, height = int(resolution[0]), int(resolution[1])
+    frames = max(int(duration_sec * fps), fps)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    _run_ffmpeg(
+        ["-loop", "1", "-framerate", str(fps), "-i", str(image_path),
+         "-vf", f"scale={width}:{height},format=yuv420p", "-frames:v", str(frames),
+         "-c:v", "libx264", "-g", "1", "-crf", "23", "-preset", "veryfast", "-an", str(output_path)],
+        f"静止クリップ生成 ({output_path.name})",
+    )
+    return output_path
+
+
+# 写真のズームは4倍に引き伸ばしてから行う（zoompan は位置を整数に丸めるため、
+# 等倍だと文字の輪郭のように1ピクセルずつカクつく。4倍なら0.25ピクセル刻みになる）
+_PHOTO_SUPERSAMPLE = 4
+
+
+def generate_photo_motion_clip(
+    top_path: Path,
+    photo_path: Path,
+    box: dict,
+    output_path: Path,
+    duration_sec: float,
+    resolution: tuple[int, int] | list[int],
+    fps: int = 30,
+    max_zoom: float = 1.06,
+) -> Path:
+    """記事の写真だけを枠の中でゆっくりズームし、文字などの前景は止めたままのクリップを作る.
+
+    合成: 黒い画面 → 写真の枠の位置にズームした写真 → 前景（写真の見える部分が透明）。
+    部品は slide_generator._capture_photo_layers が作る。
+    """
+    width, height = int(resolution[0]), int(resolution[1])
+    frames = max(int(duration_sec * fps), fps)
+    bw, bh, bx, by = int(box["w"]), int(box["h"]), int(box["x"]), int(box["y"])
+    ss = _PHOTO_SUPERSAMPLE
+    zoom_speed = (max_zoom - 1.0) / frames
+    z_expr = f"min(1+{zoom_speed:.8f}*on,{max_zoom})"
+    fc = (
+        f"color=c=black:s={width}x{height}:r={fps}[bg];"
+        f"[1:v]scale=iw*{ss}:ih*{ss}:flags=lanczos,"
+        f"zoompan=z='{z_expr}':x='iw/2-(iw/zoom)/2':y='ih/2-(ih/zoom)/2'"
+        f":d={frames}:s={bw}x{bh}:fps={fps}[ph];"
+        f"[bg][ph]overlay=x={bx}:y={by}:shortest=1[base];"
+        f"[base][0:v]overlay=0:0:format=auto,format=yuv420p[out]"
+    )
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    _run_ffmpeg(
+        ["-loop", "1", "-framerate", str(fps), "-i", str(top_path),
+         "-i", str(photo_path),
+         "-filter_complex", fc, "-map", "[out]", "-frames:v", str(frames),
+         "-c:v", "libx264", "-g", "1", "-crf", "23", "-preset", "veryfast", "-an", str(output_path)],
+        f"写真モーションクリップ生成 ({output_path.name})",
+    )
+    return output_path
+
+
 def generate_motion_clips(
     slide_specs: list[dict],
     images_dir: Path,
@@ -99,8 +165,12 @@ def generate_motion_clips(
     resolution: tuple[int, int] | list[int],
     fps: int = 30,
     max_zoom: float = 1.10,
+    mode: str = "full",
 ) -> Path:
     """全スライドのモーションクリップを生成する.
+
+    mode="full": 画面全体をズーム（従来）。mode="photo": 記事の写真だけを動かし、
+    写真のないスライドは止めておく（images_dir/motion/ の部品を使う）。
 
     911-plan の resolve_video_clip_path() は video_clips_dir 指定時に
     全スライド分のクリップを要求する（欠落で FileNotFoundError）ため、
@@ -125,6 +195,22 @@ def generate_motion_clips(
 
         clip_duration = spec["duration"] * _DURATION_MARGIN_RATIO + _DURATION_MARGIN_SEC
         output_path = clips_dir / f"slide_{number}.mp4"
+
+        if mode == "photo":
+            mdir = images_dir / "motion"
+            box_path = mdir / f"slide_{number}.json"
+            if box_path.exists():
+                logger.info("Photo motion clip %d/%d: slide_%d (%.1fs)",
+                            i + 1, len(slide_specs), number, clip_duration)
+                generate_photo_motion_clip(
+                    mdir / f"slide_{number}_top.png", mdir / f"slide_{number}_photo.png",
+                    json.loads(box_path.read_text(encoding="utf-8")), output_path,
+                    clip_duration, resolution=resolution, fps=fps, max_zoom=max_zoom,
+                )
+            else:
+                logger.info("Static clip %d/%d: slide_%d (写真なし)", i + 1, len(slide_specs), number)
+                generate_static_clip(image_path, output_path, clip_duration, resolution=resolution, fps=fps)
+            continue
 
         # 奇数番目=ズームイン / 偶数番目=ズームアウトで単調さを避ける
         zoom_in = (i % 2 == 0)

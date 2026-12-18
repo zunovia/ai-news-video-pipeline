@@ -429,6 +429,94 @@ def render_slide_html(
     )
 
 
+# ---------------------------------------------------------------------------
+# 写真だけを動かす（2026-12-18）
+# 画面全体（文字も）をズームすると「画面が動いていて気持ち悪い」と言われたため、
+# 記事の写真（.hero-img）だけを枠の中でズームし、文字・出典の札・角の丸みは止めておく。
+# 部品は images_dir/motion/ に置き、motion_clips.generate_motion_clips が使う:
+#   slide_N_photo.png … 写真だけ（写真の枠の大きさ）
+#   slide_N_top.png   … 写真が見えている部分を透明にした前景（RGBA）
+#   slide_N.json      … 写真の枠の位置 {"x","y","w","h"}
+# 写真が見えている形は、写真を黒にした描画と白にした描画の差で求める。
+# こうすると、写真に重なる札（半透明）や丸い角も、テンプレートごとの書き分けなしで正しく残る。
+# ---------------------------------------------------------------------------
+
+MOTION_SUBDIR = "motion"
+
+_HERO_RECT_JS = """() => {
+  const im = [...document.querySelectorAll('.hero-img')].find(e => e.offsetParent);
+  if (!im) return null;
+  const r = im.getBoundingClientRect();
+  return {x: r.left, y: r.top, w: r.width, h: r.height};
+}"""
+
+
+def _photo_motion_enabled(config: dict) -> bool:
+    m = config.get("video", {}).get("motion", {})
+    return bool(m.get("enabled", False)) and m.get("mode", "full") == "photo"
+
+
+async def _screenshot_with_css(page, css: str, path: Path) -> None:
+    # 遷移やアニメーションの途中で撮ると「写真が見えている度合い」がずれるので止めて撮る
+    handle = await page.add_style_tag(
+        content="*,*::before,*::after{transition:none!important;animation:none!important}" + css)
+    await page.screenshot(path=str(path), full_page=False)
+    await handle.evaluate("el => el.remove()")
+
+
+async def _capture_photo_layers(page, slide_png: Path, motion_dir: Path) -> bool:
+    """写真を動かすための部品を作る. 写真のないスライドでは何も作らず False."""
+    import numpy as np
+    from PIL import Image
+
+    rect = await page.evaluate(_HERO_RECT_JS)
+    if not rect or rect["w"] < 40 or rect["h"] < 40:
+        return False
+    motion_dir.mkdir(parents=True, exist_ok=True)
+    stem = slide_png.stem
+    tmp_black = motion_dir / f"{stem}_tmp_black.png"
+    tmp_white = motion_dir / f"{stem}_tmp_white.png"
+    tmp_photo = motion_dir / f"{stem}_tmp_photo.png"
+    try:
+        await _screenshot_with_css(page, ".hero-img{filter:brightness(0)!important}", tmp_black)
+        await _screenshot_with_css(page, ".hero-img{filter:brightness(0) invert(1)!important}", tmp_white)
+        # 写真だけ（ほかは隠す。写真の枠の外は使わない）
+        await _screenshot_with_css(
+            page, "body *{visibility:hidden!important} .hero-img{visibility:visible!important}", tmp_photo)
+
+        black = np.asarray(Image.open(tmp_black).convert("RGB"), dtype=np.float32)
+        white = np.asarray(Image.open(tmp_white).convert("RGB"), dtype=np.float32)
+        # m = 写真が見えている度合い（0〜1）。黒と白の差の大きさ
+        m = np.clip((white - black).max(axis=2) / 255.0, 0.0, 1.0)
+        # 前景: 色 = 黒い写真での描画 / (1-m)、不透明度 = 1-m
+        # （合成すると m*動く写真 + 黒い写真での描画 = 元の見た目に戻る）
+        a = 1.0 - m
+        safe = np.where(a > 1e-3, a, 1.0)[..., None]
+        rgb = np.where(a[..., None] > 1e-3, black / safe, 0.0)
+        top = np.dstack([np.clip(rgb, 0, 255), a * 255.0]).round().astype(np.uint8)
+        Image.fromarray(top, "RGBA").save(motion_dir / f"{stem}_top.png")
+
+        x0, y0 = int(rect["x"]), int(rect["y"])
+        x1 = int(-(-(rect["x"] + rect["w"]) // 1))
+        y1 = int(-(-(rect["y"] + rect["h"]) // 1))
+        W, H = Image.open(tmp_photo).size
+        x0, y0, x1, y1 = max(x0, 0), max(y0, 0), min(x1, W), min(y1, H)
+        # ズームで奇数の幅だと ffmpeg が嫌うので偶数にそろえる。縮めると写真の最後の列・行が欠けて
+        # 1px の暗い線になるので、広げられるなら広げる（広げた分は前景が覆うので見た目は変わらない）
+        if (x1 - x0) % 2:
+            x1 = x1 + 1 if x1 < W else x1 - 1
+        if (y1 - y0) % 2:
+            y1 = y1 + 1 if y1 < H else y1 - 1
+        Image.open(tmp_photo).convert("RGB").crop((x0, y0, x1, y1)).save(motion_dir / f"{stem}_photo.png")
+        (motion_dir / f"{stem}.json").write_text(
+            json.dumps({"x": x0, "y": y0, "w": x1 - x0, "h": y1 - y0}), encoding="utf-8")
+        return True
+    finally:
+        for t in (tmp_black, tmp_white, tmp_photo):
+            if t.exists():
+                t.unlink()
+
+
 async def render_html_to_png(
     html_content: str,
     output_path: Path,
@@ -501,6 +589,12 @@ async def generate_slides_async(
     if shorts and config.get("shorts", {}).get("per_topic", False) and out_subdir is None:
         for old_png in images_dir.glob("slide_*.png"):
             old_png.unlink()
+    # 写真だけを動かす用の部品（前回の残りを消す。写真のないスライドに古い部品が使われないように）
+    motion_dir = images_dir / MOTION_SUBDIR
+    photo_motion = shorts and _photo_motion_enabled(config)
+    if motion_dir.exists():
+        for old in motion_dir.glob("slide_*"):
+            old.unlink()
 
     # Shorts: video_builder と同じ選定ロジックを実行し、採用スライドのみレンダリングする。
     # （両者とも同じ parse_slides 結果＋同じ設定から決定的に計算するため一致する）
@@ -644,6 +738,15 @@ async def generate_slides_async(
             output_path = images_dir / f"slide_{slide['number']}.png"
             await page.screenshot(path=str(output_path), full_page=False)
             logger.info("Generated slide: %s", output_path)
+            if photo_motion and slide_type == "news":
+                try:
+                    await _capture_photo_layers(page, output_path, motion_dir)
+                except Exception as e:  # 動きは付け足しの機能。失敗してもスライドは止めて作る
+                    logger.warning("Photo motion layers failed for slide %s (static instead): %s",
+                                   slide["number"], e)
+                    for f in motion_dir.glob(f"{output_path.stem}*"):
+                        if f.stem == output_path.stem or f.stem.startswith(output_path.stem + "_"):
+                            f.unlink()
             if shorts:
                 over = await page.evaluate(_OVERFLOW_JS)
                 if over:

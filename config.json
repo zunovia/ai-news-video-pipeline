@@ -101,7 +101,8 @@
     "transition_duration": 0.5,
     "motion": {
       "enabled": true,
-      "max_zoom": 1.05
+      "mode": "photo",
+      "max_zoom": 1.06
     }
   },
   "bgm": {

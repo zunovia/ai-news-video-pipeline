@@ -1701,6 +1701,43 @@ check("ルビ: 3日間 → みっかかん / 15日間 → にちかん",
 check("ルビ: 14日前 → よっかまえ（数字の読みを重ねない）", _ar("14日前に") == "14日前(よっかまえ)に", _ar("14日前に"))
 check("ルビ: 数字のない日は変えない", _ar("毎日") == "毎日(まいにち)" and _ar("前日") == "前日(ぜんじつ)")
 
+# --- 2026-12-18: 写真だけを動かす（文字は止める） ---
+import json as _json, subprocess as _sp, tempfile as _tf
+import numpy as _np
+from PIL import Image as _Im
+import motion_clips as _mc
+check("写真モード: 設定で切り替わる",
+      _sgv._photo_motion_enabled({"video": {"motion": {"enabled": True, "mode": "photo"}}})
+      and not _sgv._photo_motion_enabled({"video": {"motion": {"enabled": True}}})
+      and not _sgv._photo_motion_enabled({"video": {"motion": {"enabled": False, "mode": "photo"}}}))
+with _tf.TemporaryDirectory() as _td:
+    _td = Path(_td); _md = _td / "img" / "motion"; _md.mkdir(parents=True)
+    _W, _H = 120, 200
+    _base = _np.zeros((_H, _W, 3), _np.uint8); _base[:, :] = (240, 230, 220); _base[10:30, 10:110] = (20, 20, 20)  # 文字の代わり
+    _Im.fromarray(_base).save(_td / "img" / "slide_1.png"); _Im.fromarray(_base).save(_td / "img" / "slide_2.png")
+    _top = _np.dstack([_base, _np.full((_H, _W), 255, _np.uint8)]); _top[60:140, 20:100, 3] = 0  # 写真の枠を透明に
+    _Im.fromarray(_top, "RGBA").save(_md / "slide_1_top.png")
+    _ph = (_np.indices((80, 80)).sum(axis=0) % 16 < 8).astype(_np.uint8)[..., None] * _np.array([200, 40, 40], _np.uint8)
+    _Im.fromarray(_ph).save(_md / "slide_1_photo.png")
+    (_md / "slide_1.json").write_text(_json.dumps({"x": 20, "y": 60, "w": 80, "h": 80}))
+    _mc.generate_motion_clips([{"number": 1, "duration": 2.0}, {"number": 2, "duration": 2.0}],
+                              _td / "img", _td / "clips", (_W, _H), fps=10, max_zoom=1.2, mode="photo")
+    def _frame(mp4, t):
+        out = _td / f"f_{mp4.stem}_{t}.png"
+        _sp.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", str(t), "-i", str(mp4), "-frames:v", "1", str(out)], check=True)
+        return _np.asarray(_Im.open(out).convert("RGB"), dtype=_np.int16)
+    _a, _b = _frame(_td / "clips" / "slide_1.mp4", 0), _frame(_td / "clips" / "slide_1.mp4", 3.5)
+    _in = _np.zeros((_H, _W), bool); _in[60:140, 20:100] = True
+    _near = _np.zeros((_H, _W), bool); _near[56:144, 16:104] = True  # 色の間引き（2×2）で枠のすぐ外ににじむ分は除く
+    _d = _np.abs(_a - _b).max(axis=2)
+    # 1コマずつ圧縮するため区画ごとの小さなぶれは残る（実寸で平均0.05、この小画像で約1.3）。
+    # 画面全体をズームする従来のやり方では同じ条件で平均約32になるので、5未満なら「止まっている」
+    check("写真モード: 枠の外（文字）は動かない", float(_d[~_near].mean()) < 5.0, f"{float(_d[~_near].mean()):.2f}")
+    check("写真モード: 枠の中の写真は動く", float(_d[_in].mean()) > 5.0, f"{float(_d[_in].mean()):.2f}")
+    _s0, _s1 = _frame(_td / "clips" / "slide_2.mp4", 0), _frame(_td / "clips" / "slide_2.mp4", 3.5)
+    # 1コマずつ圧縮するので文字の縁に小さなぶれは出る。平均で見る
+    check("写真モード: 写真のない画面は止まる", float(_np.abs(_s0 - _s1).max(axis=2).mean()) < 1.0)
+
 print()
 if failures:
     print(f"=== {len(failures)} FAILURES: {failures}")

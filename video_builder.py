@@ -355,6 +355,7 @@ def build_video(
                 resolution=config["video"]["resolution"],
                 fps=config["video"].get("fps", 30),
                 max_zoom=motion_cfg.get("max_zoom", 1.10),
+                mode=motion_cfg.get("mode", "full"),
             )
 
         # Generate video
@@ -771,6 +772,7 @@ def build_topic_shorts(
                 resolution=config["video"]["resolution"],
                 fps=config["video"].get("fps", 30),
                 max_zoom=motion_cfg.get("max_zoom", 1.10),
+                mode=motion_cfg.get("mode", "full"),
             )
 
         outputs: list[Path] = []
