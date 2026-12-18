@@ -240,6 +240,25 @@ def _annotate_group(surfaces: list[str], readings: list[str]) -> str:
     return f"{prefix}{core}({core_reading}){suffix}"
 
 
+# 数字＋「日」の読み。MeCab は算用数字のあとの「日」を「か」と読むため、
+# 「8日前」が「日前(かまえ)」になっていた（2026-12-18 発生）。数字に合わせて直す。
+_DAY_READINGS = {
+    "2": "ふつか", "3": "みっか", "4": "よっか", "5": "いつか", "6": "むいか",
+    "7": "なのか", "8": "ようか", "9": "ここのか", "10": "とおか",
+    # 14・24 はルビが「日」の上だけに付く（数字には付かない）ので「よっか」だけにする
+    "14": "よっか", "20": "はつか", "24": "よっか",
+}
+_ZEN_DIGITS = str.maketrans("０１２３４５６７８９", "0123456789")
+
+
+def _day_counter_reading(prev_surface: str, reading: str) -> str:
+    """直前が数字のときの「日」の読み（ようか・みっか・にち など）. 数字でなければ元の読み."""
+    num = prev_surface.translate(_ZEN_DIGITS)
+    if not num or not num.isascii() or not num.isdigit():
+        return reading
+    return _DAY_READINGS.get(num.lstrip("0") or "0", "にち")
+
+
 def _annotate_segment(text: str) -> str:
     """保護領域を含まないプレーンテキストにルビを付与する."""
     if not _KANJI_CHAR_RE.search(text):
@@ -266,7 +285,12 @@ def _annotate_segment(text: str) -> str:
     # 品詞が取れないフォールバック時（pykakasi）は文字種のみで近似する。
     _MERGEABLE_POS = ("名詞", "接尾辞", "接頭辞", "")
     prev_ends_kanji = False
+    prev_surface = ""
     for surface, reading, pos1 in tokens:
+        if surface.startswith("日") and reading.startswith("か"):
+            # 「日」「日間」など。先頭の「か」だけを数字に合った読みに置き換える
+            reading = _day_counter_reading(prev_surface, "か") + reading[1:]
+        prev_surface = surface
         if _KANJI_CHAR_RE.search(surface):
             starts_kanji = bool(_KANJI_CHAR_RE.match(surface[0]))
             mergeable = prev_ends_kanji and starts_kanji and pos1 in _MERGEABLE_POS

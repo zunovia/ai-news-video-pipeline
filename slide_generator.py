@@ -106,7 +106,8 @@ def next_article_index(current: int, title: str) -> int:
     紹介スライドで +1、「〜のポイント」は直前の記事の続きなので据え置き。
     先頭が孤立ポイントの場合は video_builder._group_article_units と同じく1件目の記事として数える。
     """
-    if title.endswith("ポイント") and current > 0:
+    from video_builder import is_point_title
+    if is_point_title(title) and current > 0:
         return current
     return current + 1
 
@@ -581,7 +582,7 @@ async def generate_slides_async(
     # このデッキ内の記事数（紹介スライドの数 = ヘッダーの「n/M」表示の分母）
     news_total = sum(
         1 for s in slides
-        if classify_slide(s, len(slides)) == "news" and not s["title"].endswith("ポイント")
+        if classify_slide(s, len(slides)) == "news" and not s["title"].endswith("のポイント")
     )
 
     used_variants: dict[str, str] = {}
@@ -598,7 +599,7 @@ async def generate_slides_async(
                 news_counter += 1
                 # 紹介スライドで記事番号を進める（「〜のポイント」は直前の記事の続き）。
                 # 奇数/偶数判定だと、ポイント欠けの記事があると以降の記事番号・デザインがずれる。
-                # video_builder._group_article_units と同じ基準（タイトル末尾「ポイント」）に揃える
+                # video_builder._group_article_units と同じ基準（タイトル末尾「のポイント」）に揃える
                 article_index = next_article_index(article_index, slide["title"])
 
             # Background variant for news slides (cycles through 5 colors)

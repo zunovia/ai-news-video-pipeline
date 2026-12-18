@@ -21,6 +21,6 @@ for path in [Path("state/old/script_20260610.md"), Path("state/script_20260611.m
     sel_total = sum(_estimate_slide_seconds(s.get("serif", "")) for s in sel) - 0.5 * (len(sel) - 1)
     articles = sum(1 for s in sel if not s.get("is_opening") and not s.get("is_ending")
                    and not s.get("is_index") and not s.get("is_keyword")
-                   and not s["title"].endswith("ポイント"))
+                   and not s["title"].endswith("のポイント"))
     print(f"  Shorts選定: {len(sel)}枚 / 記事{articles}本 / 推定 {sel_total:.0f}秒")
     print()

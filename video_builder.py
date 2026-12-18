@@ -68,18 +68,26 @@ def _estimate_slide_seconds(serif: str) -> float:
     return len(serif_to_tts_text(serif)) / _SHORTS_EST_CPS + _SHORTS_SLIDE_OVERHEAD
 
 
+def is_point_title(title: str) -> bool:
+    """ポイントスライドの見出しか（台本テンプレートは「<記事の題名>のポイント」と書く）."""
+    return title.endswith("のポイント")
+
+
 def _group_article_units(middle_slides: list[dict]) -> list[list[dict]]:
     """中間スライドを「記事ユニット」（紹介＋ポイント）へグループ化する.
 
     「〜のポイント」スライドは直前の紹介スライドに属する続きなので同じユニットへ。
+    判定は「のポイント」で終わるか（台本テンプレート daily_script.j2 の見出しの書き方）。
+    「ポイント」だけで判定すると、元記事の題名が「…知るべきポイント」で終わる紹介スライドを
+    前の記事の続きと取り違え、その記事の動画が作られない（2026-12-18 発生）。
     """
     units: list[list[dict]] = []
     for s in middle_slides:
         title = s.get("title", "")
-        if title.endswith("ポイント") and units:
+        if is_point_title(title) and units:
             units[-1].append(s)
         else:
-            if title.endswith("ポイント"):
+            if is_point_title(title):
                 # 異常台本の早期検出: 紹介スライドのない孤立ポイント
                 logger.warning("Point slide has no preceding intro: %s", title)
             units.append([s])
