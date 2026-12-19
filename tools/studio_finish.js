@@ -1,12 +1,16 @@
 /* YouTube Studio の動画編集ページ（https://studio.youtube.com/video/<id>/edit）で、
-   仕上げ（関連動画・サムネイル・字幕の確定・字幕の認定・保存）を1回で行う。
+   仕上げ（関連動画・サムネイル・字幕の確定・字幕の認定・保存）を行う（PART で2回に分けて流す。下の 2026-12-20 の注を参照）。
    使い方（/ai-news Step 9）: 編集ページを開き、下の RELATED_TITLE_PREFIX を前日の同じ番号の動画の
    題名の先頭に書き換えて、Claude in Chrome の javascript_tool でこのファイル全体を実行する。
    最後の式（JSON 文字列）が結果。公開設定には触らない。
    2026-12-11 に 20261211 の3本で動作確認。2026-12-17 にサムネイルの「動画から選択」ボタンの変更に合わせて直し、20261217 の3本で確認。Studio の作りが変わったら log.error を見て、
-   skills/ai-news.md の Step 9 の手作業の手順に戻す。 */
+   skills/ai-news.md の Step 9 の手作業の手順に戻す。
+   2026-12-20: 1回で全部やると javascript_tool の45秒の上限を超えることがあるので、PART で2回に分ける。
+   同じ browser_batch で、PART="main"（関連動画・サムネ・認定・保存）→ PART="captions"（字幕の確定）の順に実行する。
+   字幕は文が読み込まれてから「完了」を押す（早すぎると「空の字幕を公開することはできません」と断られる。12/19 topic1 で発生）。 */
 const RELATED_TITLE_PREFIX = "__RELATED__";   // 空文字なら関連動画は飛ばす
 const HAS_CAPTIONS = true;                    // caption_set が false の動画は false にする
+const PART = "__PART__";                      // "main" / "captions" / "all"（all は1回で全部。45秒を超えることがある）
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const vis = e => !!(e && e.offsetParent);
@@ -18,7 +22,12 @@ const toasts = () => [...document.querySelectorAll('tp-yt-paper-toast')].map(txt
 const waitFor = async (fn, ms = 12000) => { for (let t = 0; t < ms; t += 400) { const v = fn(); if (v) return v; await sleep(400); } return null; };
 const log = { steps: [] };
 try {
+  if (!['main', 'captions', 'all'].includes(PART)) throw new Error('PART は main / captions / all のどれか: ' + PART);
+  if (RELATED_TITLE_PREFIX === '__RELATED__') throw new Error('__RELATED__ を関連動画の題名の先頭に置き換えていない（関係ないときは空文字）');
   if (!await waitFor(() => document.querySelector('#save'), 20000)) throw new Error('編集ページが開けない（チャンネル違いの可能性）');
+  const doMain = PART !== 'captions', doCaptions = PART !== 'main' && HAS_CAPTIONS;
+  log.part = PART;
+  if (doMain) {
   await sleep(2000);
   const tg = document.querySelector('#toggle-button');
   if (tg && /すべて表示/.test(txt(tg))) { tg.click(); await sleep(2000); }
@@ -64,19 +73,7 @@ try {
   [...document.querySelectorAll('#done-button')].find(vis).click(); await sleep(2500);
   log.steps.push('thumbnail');
 
-  // 3) 字幕を確定（完了。ドラフト保存ではない）
-  if (HAS_CAPTIONS) {
-    document.querySelector('#subtitles-editor-link').click();
-    const pub = await waitFor(() => [...document.querySelectorAll('#publish-button')].find(vis), 15000);
-    if (!pub) throw new Error('字幕エディタが開かない');
-    await sleep(1500); pub.click();
-    await waitFor(() => !([...document.querySelectorAll('#publish-button')].find(vis)), 15000);
-    await sleep(1500);
-    log.captionToast = toasts();
-    log.steps.push('captions');
-  }
-
-  // 4) 字幕の認定
+  // 3) 字幕の認定
   const sel = document.querySelector('ytcp-form-select#uncaptioned-reason');
   if (!/放送されたことはありません/.test(txt(sel))) {
     sel.scrollIntoView({ block: 'center' });
@@ -88,14 +85,14 @@ try {
   log.cert = txt(sel).replace(/^字幕の認定\s*/, '').slice(0, 40);
   log.steps.push('cert');
 
-  // 5) 有料プロモーションが外れていたら「いいえ」を選ぶ
+  // 4) 有料プロモーションが外れていたら「いいえ」を選ぶ
   log.paidBeforeSave = paid();
   if (!/NO=true/.test(log.paidBeforeSave)) {
     const no = document.querySelector('tp-yt-paper-radio-button[name="VIDEO_PAID_PRODUCT_PLACEMENT_NO"]');
     if (no) { no.scrollIntoView({ block: 'center' }); no.click(); await sleep(800); log.paidFixed = true; }
   }
 
-  // 6) 保存（無効になるまで最大2回）
+  // 5) 保存（無効になるまで最大2回）
   log.saveClicks = 0;
   for (let k = 0; k < 2; k++) {
     const s = document.querySelector('#save');
@@ -107,5 +104,34 @@ try {
   log.paidAfter = paid();
   log.languages = [...document.querySelectorAll('ytcp-form-select')].filter(vis).map(txt).filter(t => /言語/.test(t)).join(' / ');
   log.ok = log.saved && /NO=true/.test(log.paidAfter);
+  }
+
+  // 6) 字幕を確定（完了。ドラフト保存ではない）。保存のあとにやる（字幕の公開はページの保存とは別に反映される）
+  if (doCaptions) {
+    document.querySelector('#subtitles-editor-link').click();
+    const pub = await waitFor(() => [...document.querySelectorAll('#publish-button')].find(vis), 15000);
+    if (!pub) throw new Error('字幕エディタが開かない');
+    const editor = [...document.querySelectorAll('ytcp-dialog,tp-yt-paper-dialog')].find(d => d.hasAttribute('opened') && /ドラフトを保存/.test(txt(d)));
+    if (!editor) throw new Error('字幕エディタのダイアログを特定できない（「完了」は押していない）');
+    const cues = () => [...editor.querySelectorAll('textarea')].map(a => a.value.trim()).filter(Boolean);
+    if (!await waitFor(() => cues().length >= 1, 15000)) throw new Error('字幕の文が読み込まれない（「完了」は押していない）');
+    await sleep(1000);
+    log.cueCount = cues().length;
+    pub.click(); await sleep(2500);
+    // 入れ子のときにエディタ側を拾わないよう、一致したうち最後（いちばん内側）を使う
+    const warn = [...document.querySelectorAll('ytcp-dialog,tp-yt-paper-dialog')].filter(d => d.hasAttribute('opened') && /空の字幕/.test(txt(d))).pop();
+    if (warn) {  // 断られたら公開せずに閉じる（字幕は変わらない）
+      const cancel = [...warn.querySelectorAll('button,ytcp-button')].find(b => /キャンセル/.test(txt(b)));
+      if (cancel) cancel.click();
+      throw new Error('「空の字幕を公開することはできません」と出た。キャンセルした。エディタを閉じて手でやり直す');
+    }
+    await waitFor(() => !([...document.querySelectorAll('#publish-button')].find(vis)), 15000);
+    await sleep(1500);
+    log.captionToast = toasts();
+    log.captionsDone = !([...document.querySelectorAll('#publish-button')].find(vis));
+    log.steps.push('captions');
+    if (PART === 'captions') log.ok = log.captionsDone;
+    else log.ok = log.ok && log.captionsDone;
+  } else if (PART === 'captions') { log.ok = true; log.captionsSkipped = true; }
 } catch (e) { log.error = String(e && e.message || e); log.ok = false; }
 JSON.stringify(log)
