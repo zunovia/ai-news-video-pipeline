@@ -19,11 +19,13 @@ const paid = () => [...document.querySelectorAll('tp-yt-paper-radio-button')]
   .filter(r => /PAID/.test(r.getAttribute('name') || ''))
   .map(r => r.getAttribute('name').replace('VIDEO_PAID_PRODUCT_PLACEMENT_', '') + '=' + r.getAttribute('aria-checked')).join(',');
 const toasts = () => [...document.querySelectorAll('tp-yt-paper-toast')].map(txt).filter(Boolean).join('|');
+// ダイアログが開いているか。Studio のダイアログは opened を「属性」ではなく「プロパティ」で持つことがある（2026-12-21）
+const shown = d => d.getBoundingClientRect().width > 0 && d.opened !== false && (d.opened === true || d.hasAttribute('opened') || vis(d));
 const waitFor = async (fn, ms = 12000) => { for (let t = 0; t < ms; t += 400) { const v = fn(); if (v) return v; await sleep(400); } return null; };
 const log = { steps: [] };
 try {
   if (!['main', 'captions', 'all'].includes(PART)) throw new Error('PART は main / captions / all のどれか: ' + PART);
-  if (RELATED_TITLE_PREFIX === '__RELATED__') throw new Error('__RELATED__ を関連動画の題名の先頭に置き換えていない（関係ないときは空文字）');
+  if (RELATED_TITLE_PREFIX === '__REL' + 'ATED__') throw new Error('__RELATED__ を関連動画の題名の先頭に置き換えていない（関係ないときは空文字）');
   if (!await waitFor(() => document.querySelector('#save'), 20000)) throw new Error('編集ページが開けない（チャンネル違いの可能性）');
   const doMain = PART !== 'captions', doCaptions = PART !== 'main' && HAS_CAPTIONS;
   log.part = PART;
@@ -111,7 +113,8 @@ try {
     document.querySelector('#subtitles-editor-link').click();
     const pub = await waitFor(() => [...document.querySelectorAll('#publish-button')].find(vis), 15000);
     if (!pub) throw new Error('字幕エディタが開かない');
-    const editor = [...document.querySelectorAll('ytcp-dialog,tp-yt-paper-dialog')].find(d => d.hasAttribute('opened') && /ドラフトを保存/.test(txt(d)));
+    // エディタ＝「完了」ボタンを含むダイアログ（opened 属性で探すと見つからなかった。2026-12-21）
+    const editor = pub.closest('tp-yt-paper-dialog') || pub.closest('ytcp-dialog');
     if (!editor) throw new Error('字幕エディタのダイアログを特定できない（「完了」は押していない）');
     const cues = () => [...editor.querySelectorAll('textarea')].map(a => a.value.trim()).filter(Boolean);
     if (!await waitFor(() => cues().length >= 1, 15000)) throw new Error('字幕の文が読み込まれない（「完了」は押していない）');
@@ -119,7 +122,7 @@ try {
     log.cueCount = cues().length;
     pub.click(); await sleep(2500);
     // 入れ子のときにエディタ側を拾わないよう、一致したうち最後（いちばん内側）を使う
-    const warn = [...document.querySelectorAll('ytcp-dialog,tp-yt-paper-dialog')].filter(d => d.hasAttribute('opened') && /空の字幕/.test(txt(d))).pop();
+    const warn = [...document.querySelectorAll('ytcp-dialog,tp-yt-paper-dialog')].filter(d => shown(d) && /空の字幕を公開/.test(txt(d))).pop();
     if (warn) {  // 断られたら公開せずに閉じる（字幕は変わらない）
       const cancel = [...warn.querySelectorAll('button,ytcp-button')].find(b => /キャンセル/.test(txt(b)));
       if (cancel) cancel.click();
