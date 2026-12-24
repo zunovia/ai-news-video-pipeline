@@ -41,7 +41,7 @@ Files (since 2026-11-01): the custom topic's news is saved to `state/news_DATE_<
 What happens automatically (no manual step needed):
 - **VOICEVOX** is started headless if it is not running (`orchestrator.ensure_voicevox`; engine path `tts.options.engine_path`, default `C:\Users\zunov\AppData\Local\Programs\VOICEVOX\vv-engine\run.exe`). Only if the pipeline fails with "VOICEVOX did not start", start it manually: `Start-Process -FilePath "<engine>" -ArgumentList "--host","127.0.0.1","--port","50021" -WindowStyle Hidden`.
 - News: past 7 days deduplicated against the ledger `state/seen_topics.json` (rebuilt each run from `news_*.json` in `state` and `state/old` plus `upload_log.json`; never delete it) — by URL and by **same story from another outlet** (LLM judge, title-similarity fallback). Cross-outlet duplicates clustered, max 2 per source, full text summarized into `summary_ja_long` / `facts`. Articles with under 200 chars of material (no body, e.g. openai.com blocks bots) are skipped and replaced by the next one. Per-feed counts are in `pipeline_DATE_<slug>.json` → `feed_stats`; collect problems (dead feed, clustering failed, fewer than top_n) show up as `収集:` WARNs in the review file.
-- Script: only the top `shorts.topics_per_day` articles. Length/format problems (title 15-24 chars, no reading parentheses in titles, exactly 3 points, serif caps) are repaired **field by field**; a repair is only accepted if it does not make that article worse.
+- Script: only the top `shorts.topics_per_day` articles. Length/format problems (title 15-24 chars, no reading parentheses and no 【】 in titles, exactly 3 points, serif caps) are repaired **field by field**; a repair is only accepted if it does not make that article worse.
 - Fact check (`script.factcheck`): a separate verifier (temperature 0) compares hook_title / intro / explanation / insight / points with `summary_ja_long` / `facts`. Clear errors (`severity: error`) with a valid fix are applied and re-checked (max 2 rounds); `minor` nitpicks are ignored on purpose (fixing them made titles vague — 2026-10-23). Results go to `script_meta_DATE.json` → `factcheck` (`ok` / `fixed` / `unresolved` / `error` / `skipped`).
 - Review file: `state/review_DATE.md` + preflight summary in `state/pipeline_DATE_<slug>.json` → `preflight`.
 
@@ -71,7 +71,7 @@ Write the fixes to a JSON file in the scratchpad, then run `review_apply.py` —
 ```
 cd C:/02.Claude_Agent/912-plan && PYTHONIOENCODING=utf-8 python review_apply.py DATE <fixes.json> --topic "TOPIC"
 ```
-- `titles` / `points`: keys are topic numbers (1-based). Reading parentheses are stripped automatically; titles must be ≤26 chars.
+- `titles` / `points`: keys are topic numbers (1-based). Reading parentheses are stripped automatically; titles must be ≤26 chars and must not contain 【】 (rejected).
 - `serif.old` must appear **exactly once** in `state/script_DATE.md` — copy it from the file including its ruby, e.g. `人間(にんげん)なら1年`. `serif.new` can be written without kanji ruby (added automatically); keep English readings like `OpenAI(オープンエーアイ)` if you write English words.
 - Exit code 2 = fixes rejected (message says why, files untouched); 1 = rebuilt but preflight still has a FAIL.
 
@@ -82,7 +82,7 @@ Check the serif ruby in the review file. Formats: `漢字(ふりがな)`, `挑�
 ### Step 6: YouTube settings (for reference)
 
 Applied to EACH per-topic Short (the actual titles are already in the review file):
-- Title: `{hook_title} #ai #news #shorts #short #{関連1} #{関連2}` — fixed 4 hashtags + up to 2 related tags (entities, then `_JA_TOPIC_TAGS` in the hook/article title) — add new product names to `youtube_uploader._KNOWN_ENTITIES`. Reading parentheses are stripped from titles at upload as a second safeguard.
+- Title: **never use 【】 labels such as 【衝撃】【速報】【朗報】 (user decision 2026-12-25)**; if the label carries meaning (架空の話, 試算), put it into the sentence instead. `{hook_title} #ai #news #shorts #short #{関連1} #{関連2}` — fixed 4 hashtags + up to 2 related tags (entities, then `_JA_TOPIC_TAGS` in the hook/article title) — add new product names to `youtube_uploader._KNOWN_ENTITIES`. Reading parentheses are stripped from titles at upload as a second safeguard.
 - Description: hook + summary (sentence-boundary cut) + 元記事 link + site link, ending `運営： https://surc.online/`. No VOICEVOX credit line, no trailing hashtag line (user decision 2026-07-24).
 - Tags: TOPIC + entities + `_JA_TOPIC_TAGS` + adult-beginner base set, max 15, no 小学生/中学生.
 - Language ja / Not made for kids / Altered content: No / **Privacy: private** / Playlist: 今日のTOPICニュース（初心者向け） / thumbnail + related video = set in Studio via Chrome (see ai-news Step 9; the API thumbnail has no effect on Shorts) / paid promotion = No set explicitly after upload / title gets up to 2 related hashtags after the fixed 4 (`youtube.title_extra_hashtags`).
@@ -102,7 +102,7 @@ Do NOT upload without explicit user approval.
 cd C:/02.Claude_Agent/912-plan && python orchestrator.py --date DATE --step upload_shorts --topic "TOPIC"
 ```
 
-The preflight runs first; if it reports a FAIL (title with reading parentheses, missing video, over 3 minutes, title over 100 chars, empty title) the upload is aborted with the reason — fix it via Step 4 and retry. Then all `DATE_shorts_topic*.mp4` are uploaded with their hook titles (`youtube_uploader.upload_topic_shorts()`), results appended to `state/upload_log.json`.
+The preflight runs first; if it reports a FAIL (title with reading parentheses, title with 【】, missing video, over 3 minutes, title over 100 chars, empty title) the upload is aborted with the reason — fix it via Step 4 and retry. Then all `DATE_shorts_topic*.mp4` are uploaded with their hook titles (`youtube_uploader.upload_topic_shorts()`), results appended to `state/upload_log.json`.
 
 Show the upload results (video URLs, `caption_set`). If an upload fails, show the error and ask the user how to proceed.
 

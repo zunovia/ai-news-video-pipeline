@@ -14,6 +14,8 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from title_rules import strip_title_brackets
+
 logger = logging.getLogger(__name__)
 
 YOUTUBE_SCOPES = [
@@ -372,9 +374,9 @@ def generate_topic_shorts_metadata(
     yt_cfg = config.get("youtube", {})
     topic_label = topic if topic else "AI"
 
-    # 読みがなのカッコ書き（Claude(クロード)等）は題名・概要欄に出さない（二重の防止）
-    hook = _READING_PARENS_RE.sub("", hook_title or "").strip() or _short_title_label(
-        article.get("title_ja", article.get("title", "")), max_chars=24)
+    # 読みがなのカッコ書き（Claude(クロード)等）と【】は題名・概要欄に出さない（二重の防止）
+    hook = strip_title_brackets(_READING_PARENS_RE.sub("", hook_title or "")) or _short_title_label(
+        strip_title_brackets(article.get("title_ja", article.get("title", ""))), max_chars=24)
 
     # 記事から検索されやすいエンティティ（製品・企業名）を抽出
     entities = extract_entity_keywords(

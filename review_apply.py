@@ -40,6 +40,7 @@ def plan_fixes(fixes: dict, script_md: str, meta: dict) -> tuple[str, dict, list
     from script_generator import (_HOOK_TITLE_MAX, _HOOK_TITLE_MIN_RETRY, _POINT_MAX,
                                   _POINTS_COUNT, _clean_point, add_ruby_to_text,
                                   strip_reading_parens)
+    from title_rules import has_title_brackets
 
     if not isinstance(fixes, dict):
         raise FixError("修正内容はJSONオブジェクト（{\"titles\": ..., \"points\": ..., \"serif\": [...]}）にする")
@@ -75,6 +76,9 @@ def plan_fixes(fixes: dict, script_md: str, meta: dict) -> tuple[str, dict, list
             continue
         if not t or len(t) > _HOOK_TITLE_MAX:
             errors.append(f"topic{key} の題名は1〜{_HOOK_TITLE_MAX}字にする（{len(t)}字）: {t}")
+            continue
+        if has_title_brackets(t):
+            errors.append(f"topic{key} の題名に【】は使わない: {t}")
             continue
         if len(t) < _HOOK_TITLE_MIN_RETRY:
             changes.append(f"注意: topic{key} の題名が短め（{len(t)}字）")

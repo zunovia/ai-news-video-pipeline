@@ -280,7 +280,8 @@ from youtube_uploader import generate_topic_shorts_metadata
 art = {"title_ja": "OpenAIが家族向けChatGPTを発表", "summary_ja": "家族で使えるAI。",
        "summary_ja_long": "OpenAIが家族向けのChatGPTプランを発表した。", "link": "https://example.com/n1"}
 tmeta = generate_topic_shorts_metadata("20260716", config, art, "【朗報】家族向けChatGPT登場", 1)
-check("トピックメタ: フックがタイトル先頭", tmeta["title"].startswith("【朗報】"), tmeta["title"])
+check("トピックメタ: フックがタイトル先頭（【】の頭ラベルは外す）",
+      tmeta["title"].startswith("家族向けChatGPT登場 ") and "【" not in tmeta["title"] + tmeta["description"], tmeta["title"])
 _extra_tags = int(config.get("youtube", {}).get("title_extra_hashtags", 2))
 check("トピックメタ: 固定4タグ＋関連タグは設定の数以内",
       "#ai #news #shorts #short" in tmeta["title"]
@@ -663,6 +664,36 @@ _ok14 = {"hook_title": "新AIが19項目中14項目で首位に", "intro": "あ"
          "insight": "う" * 30, "points": ["要点その一", "要点その二", "要点その三"]}
 check("検証: 題名の読みは指摘対象", any("読みがな" in x for x in
       _article_issues(1, dict(_ok14, hook_title="Claude(クロード)が隠れた弱点493件を発見"))))
+# 14-1b. 題名に【】を付けない（2026-12-25 ユーザー決定）
+from title_rules import strip_title_brackets
+for _t_in, _t_want in [
+    ("【衝撃】OpenAIが安全警告を無視", "OpenAIが安全警告を無視"),
+    ("【速報】【独自】 新AIが首位", "新AIが首位"),
+    ("Googleが【新機能】を公開", "Googleが「新機能」を公開"),
+    ("AI丸投げ本が販売停止【架空の話】", "AI丸投げ本が販売停止「架空の話」"),
+    ("【OpenAIが新しいモデルを発表】", "OpenAIが新しいモデルを発表"),
+    ("【架空の話】AI丸投げ本が星1つで販売停止", "架空の話：AI丸投げ本が星1つで販売停止"),  # 意味のあるラベルは残す
+    ("【速報】【試算】AIで年収が50万円増", "試算：AIで年収が50万円増"),
+    ("【OpenAI】新モデルを無料で公開へ", "OpenAI：新モデルを無料で公開へ"),
+    ("【速報】！新AIが首位", "新AIが首位"),
+    ("【速報】", ""), ("新AIが】首位【に", "新AIが首位に"), ("括弧なしの題名", "括弧なしの題名"), (None, ""),
+]:
+    check(f"題名の【】除去: {_t_in}", strip_title_brackets(_t_in) == _t_want, repr(strip_title_brackets(_t_in)))
+_sd = {"articles": [{"hook_title": "【衝撃】Claude(クロード)が隠れた弱点493件を発見"}, {"hook_title": "【速報】"},
+                    {"hook_title": ""}]}
+normalize_hook_titles(_sd, [{"title_ja": "x"}, {"title_ja": "【独自】新AIが19項目で首位に立つ"},
+                            {"title_ja": "【独自】新AIが19項目で首位に立つ"}])
+check("normalize_hook_titles: 【】を外す（ラベルだけ・欠落は記事タイトルから作り、そこにも残さない）",
+      [a["hook_title"] for a in _sd["articles"]]
+      == ["Claudeが隠れた弱点493件を発見", "新AIが19項目で首位に立つ", "新AIが19項目で首位に立つ"], repr(_sd))
+check("検証: 題名の【】は書き直しの対象", any("【】があります" in x for x in
+      _article_issues(1, dict(_ok14, hook_title="【衝撃】新AIが19項目中14項目で首位に"))))
+check("検証: 【】のない題名は指摘しない", not _article_issues(1, _ok14), repr(_article_issues(1, _ok14)))
+check("検証: 題名の長さは頭ラベル抜きで数える", any("短すぎ" in x for x in
+      _article_issues(1, dict(_ok14, hook_title="【衝撃】新AIが首位に立った"))))
+for _name, _p in (("生成", _SPT), ("事実確認", FACTCHECK_SYSTEM_PROMPT)):
+    check(f"指示文（{_name}）: 【】を使わないと書いてある", "【】" in _p and "頭ラベルを付けてよい" not in _p)
+check("指示文: 例文の題名に【】がない", "hook_title: 「【" not in _SPT)
 check("検証: 題名の長さは読み抜きで数える",
       not any("長すぎ" in x for x in _article_issues(1, dict(_ok14, hook_title="Anthropic(アンスロピック)が新AIを公開しました"))))
 check("検証: 要点2個は指摘対象", any("points" in x for x in _article_issues(1, dict(_ok14, points=["a1", "b2"]))))
@@ -723,6 +754,16 @@ _a = _sd["articles"][0]
 check("事実確認: ルール外の題名は書き直して適用", _a["hook_title"] == "数千のAIがマウス脳データを32分で分析", _a["hook_title"])
 check("事実確認: セリフ修正に英語の読みを引き継ぐ", "OpenAI(オープンエーアイ)" in _a["intro"] and "数カ月" in _a["intro"], _a["intro"])
 check("事実確認: 同じ項目の2件目は適用しない", "上書き" not in _a["intro"])
+_sd_br = {"articles": [dict(_ok14, hook_title="AI丸投げ本が星1つで販売停止に")]}
+_fake_br = _FakeLLM([
+    {"articles": [{"index": 1, "issues": [{"field": "hook_title", "severity": "error", "problem": "架空の話",
+                                           "fix": "【架空の話】AI丸投げ本が星1つで販売停止"}]}]},
+    {"fixes": [{"no": 1, "fix": "架空の話で考える、AI丸投げ本の販売停止"}]},
+    {"articles": [{"index": 1, "issues": []}]},
+])
+factcheck_and_fix(_sd_br, _src, {"provider": "claude"}, client=_fake_br)
+check("事実確認: 【】付きの修正案は、意味を残して書き直させる",
+      _sd_br["articles"][0]["hook_title"] == "架空の話で考える、AI丸投げ本の販売停止", repr(_sd_br))
 check("事実確認: minor は直さない", _a["insight"] == "う" * 30)
 check("事実確認: 形式だけの指摘は捨てる", _rep["status"] == "fixed" and not _rep["articles"][0]["unresolved"], repr(_rep))
 check("事実確認: 確認役は温度0・クリーニング入り",
@@ -955,13 +996,15 @@ with _tempfile.TemporaryDirectory() as _td:
             {"index": 2, "fixed": [], "unresolved": [{"field": "intro", "problem": "要確認の例", "suggestion": ""}]}]},
         "articles": [
             {"hook_title": "OpenAIのAIが脳データを32分で解析", "points": ["a1", "b2", "c3"]},
-            {"hook_title": "Claude(クロード)が隠れた弱点を発見", "points": ["a1"]},
+            {"hook_title": "【速報】Claude(クロード)が隠れた弱点を発見", "points": ["a1"]},
         ]}, ensure_ascii=False), encoding="utf-8")
     _checks = preflight("20990101", _cfg)
     _fails = {(c["topic"], c["check"]) for c in _checks if c["level"] == "FAIL"}
     _warns = {(c["topic"], c["check"]) for c in _checks if c["level"] == "WARN"}
     check("プリフライト: 動画なしはFAIL", (1, "動画がない") in _fails and (2, "動画がない") in _fails)
     check("プリフライト: 題名の読みはFAIL", (2, "題名に読みがなのカッコ書き") in _fails, repr(_fails))
+    check("プリフライト: 題名の【】はFAIL（ない題名は止めない）",
+          (2, "題名に【】") in _fails and (1, "題名に【】") not in _fails, repr(_fails))
     check("プリフライト: 要点不足・字幕なし・未解決の事実確認はWARN",
           (2, "画面の要点が3個でない") in _warns and (1, "字幕ファイルがない") in _warns
           and (2, "事実確認の未解決（intro）") in _warns, repr(_warns))
@@ -999,6 +1042,12 @@ check("修正反映: セリフ置換＋ルビ自動付与", "数(すう)カ月" 
 check("修正反映: 元データは変えない", _meta["articles"][0]["hook_title"] == "旧題名その一です")
 check("修正反映: 人が直した題名の要確認は解消",
       _new_meta["factcheck"]["status"] == "fixed" and not _new_meta["factcheck"]["articles"][0]["unresolved"])
+try:
+    plan_fixes({"titles": {"1": "【衝撃】隠れた弱点493件を発見"}}, _md0, _meta)
+    _br_err = ""
+except FixError as _e:
+    _br_err = str(_e)
+check("修正反映: 【】付きの題名は受け付けない", "【】は使わない" in _br_err, _br_err)
 _md_r, _, _ = plan_fixes({"serif": [{"old": "別の文", "new": "脳(ずのう)データ"}]}, _md0, _meta)
 check("修正反映: 書かれたルビ（読みの手直し）は尊重する", "脳(ずのう)データ" in _md_r, _md_r)
 for _bad, _why in [

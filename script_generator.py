@@ -31,6 +31,7 @@ logger = logging.getLogger(__name__)
 
 from cleaning import cleaning_short
 from ruby_engine import annotate_ruby, strip_kanji_ruby
+from title_rules import has_title_brackets, strip_title_brackets
 
 
 def add_ruby_to_text(text: str) -> str:
@@ -78,7 +79,8 @@ AI初心者の大人向けYouTubeチャンネル「ポンテのAI教室」で{to
 
 フック見出し(hook_title)のルール（そのまま動画タイトルになる。最重要）:
 - そのニュースで一番驚く事実を、固有名詞や数字入りで言い切る
-- 内容に合えば「【衝撃】」「【朗報】」「【速報】」のような頭ラベルを付けてよい
+- 【】は使わない（✕「【衝撃】…」「【速報】…」）。「架空の話」「試算」のように外すと誤解される言葉は、
+  ラベルにせず見出しの文の中に入れる
 - 「？」で終わる問いかけ型も可。記事タイトルの逐語コピーは禁止
 - 必ず「何がどうなった」まで言い切った完結した文にする（英字の製品名で文字数を使い切り、
   「〜でローカル」のように途中で切れた見出しは禁止。製品名は短く、結論の言葉を優先する）
@@ -144,7 +146,7 @@ AI初心者の大人向けYouTubeチャンネル「ポンテのAI教室」で{to
 セリフの中のカギ括弧「」は1重まで（カギ括弧の中にカギ括弧を入れない）。
 
 良い例（このレベルの具体性と長さを目指す）:
-hook_title: 「【衝撃】FaceIDの生みの親が脳のAI診断に参入」
+hook_title: 「FaceIDの生みの親が脳のAI診断に参入」
 intro: 「iPhone(アイフォン)の顔認証を作った本人が、今度は脳の病気をAIで見つける会社を立ち上げたんだ！顔の次は脳って、話が大きすぎない？」
 explanation: 「FaceID(フェイスアイディー)を生んだ技術者の新会社は、血液検査みたいに手軽な脳の健康チェックをAIで実現しようとしているんだ。脳ドックは今は高くて大がかりだけど、それがぐっと身近になるかもしれないよ！」
 insight: 「ポンテはこう思うな。健康診断の項目に、脳のAIチェックが入る日は意外と近いかも！」
@@ -233,6 +235,11 @@ def strip_reading_parens(text) -> str:
     return re.sub(r"\s+", " ", t).strip()
 
 
+def _clean_hook_title(text) -> str:
+    """題名を表示どおりの形にする（読みがなのカッコ書きと【】を外す）."""
+    return strip_title_brackets(strip_reading_parens(text))
+
+
 def _clean_point(p) -> str:
     """要点1個を表示用に整える（空白正規化・LLMが付けた読み/句点/括弧を除去）."""
     t = strip_reading_parens(p)  # ルビ記法は表示時に付け直す
@@ -257,7 +264,7 @@ def _article_issues(i: int, a: dict) -> list[str]:
     # 過長な見出しは後段で機械的に切り詰めるしかなく語の途中で切れるため、
     # 文字数超過はLLMに作り直させる（読みがなのカッコ書きは数えない＝表示される長さ）
     hook = str(a.get("hook_title") or "")
-    n = len(strip_reading_parens(hook))
+    n = len(_clean_hook_title(hook))
     if n > _HOOK_TITLE_MAX:
         issues.append(f"ニュース{i}のhook_titleが長すぎます（{n}文字）。"
                       "15〜24文字の、途中で切れない完結した見出しに作り直してください")
@@ -268,6 +275,9 @@ def _article_issues(i: int, a: dict) -> list[str]:
     if _READING_PARENS_RE.search(hook):
         issues.append(f"ニュース{i}のhook_titleに読みがなのカッコ書きがあります。"
                       "動画タイトルになるので読みがなを外してください")
+    if has_title_brackets(hook):
+        issues.append(f"ニュース{i}のhook_titleに【】があります。【】は使わず、"
+                      "外すと誤解される言葉（架空・試算など）は文の中に入れて作り直してください")
     n = _tts_len(a.get("intro", ""))
     if n > _INTRO_TTS_LIMIT:
         issues.append(f"ニュース{i}のintroが長すぎます（読み上げ{n}文字）。50〜70文字に短縮してください")
@@ -463,7 +473,7 @@ def generate_article_scripts(
         '{\n'
         '  "articles": [\n'
         '    {"label": "ニュースの内容がわかる12〜18文字の短い見出し（「ニュース1」のような番号だけのラベルは禁止）",'
-        ' "hook_title": "動画タイトルになるフック見出し（15〜24文字。固有名詞・数字入りで言い切る。読みがな不要）",'
+        ' "hook_title": "動画タイトルになるフック見出し（15〜24文字。固有名詞・数字入りで言い切る。読みがな不要・【】は使わない）",'
         ' "intro": "紹介セリフ（50〜70文字。挨拶禁止・1文目で一番驚く事実を言い切る）",'
         ' "explanation": "解説セリフ（90〜120文字）",'
         ' "insight": "ポンテの考察（30〜55文字。独自の意見・ツッコミ・予想）",'
@@ -554,7 +564,7 @@ __CLEANING__
 修正案(fix)のルール:
 - その項目の全文を置き換える修正後の文。元の口調と長さ（±10文字）を保ち、問題の箇所だけ直す
 - 正しい数字・固有名詞・言い切りの強さは残す（曖昧でぼんやりした文に薄めない）
-- hook_title: 15〜24文字の完結した見出し。読みがなのカッコ書きを付けない
+- hook_title: 15〜24文字の完結した見出し。読みがなのカッコ書きと【】を付けない
 - points: ちょうど3個の配列。各8〜18文字の体言止め。読みがなを付けない
 - 漢字にふりがなを付けない
 - fix は必ず元の文と違う文にする（元の文をそのまま返さない）
@@ -684,6 +694,8 @@ def _fix_is_usable(field: str, fix) -> bool:
     if not isinstance(fix, str) or not fix.strip():
         return False
     if field == "hook_title":
+        if has_title_brackets(fix):  # 書き直させる（機械的に外すと「架空の話」などの意味が落ちる）
+            return False
         n = len(strip_reading_parens(fix))
         return _HOOK_TITLE_MIN_RETRY <= n <= _HOOK_TITLE_MAX
     return 0 < _tts_len(fix) <= _SERIF_LIMITS[field]
@@ -691,7 +703,7 @@ def _fix_is_usable(field: str, fix) -> bool:
 
 def _field_rule(field: str) -> str:
     if field == "hook_title":
-        return f"{_HOOK_TITLE_MIN_RETRY}〜24文字の完結した見出し（読みがな不要）"
+        return f"{_HOOK_TITLE_MIN_RETRY}〜24文字の完結した見出し（読みがな不要・【】は使わない）"
     if field == "points":
         return "ちょうど3個の配列、各8〜18文字"
     return f"読み上げ{_SERIF_LIMITS[field]}文字以内（カッコ内の読みは数えない）"
@@ -1282,14 +1294,16 @@ def normalize_hook_titles(script_data: dict, news_articles: list[dict]) -> dict:
 
     読みがなのカッコ書き（Claude(クロード)等）は動画タイトルにそのまま出るため必ず外す
     （スライドの大見出しにはセリフ由来のルビ辞書で付け直される）。
+    【】も外す（title_rules。2026-12-25 ユーザー決定）。
     """
     for sa, na in zip(script_data.get("articles", []), news_articles):
-        hook = strip_reading_parens(sa.get("hook_title"))
+        hook = _clean_hook_title(sa.get("hook_title"))
         if not hook or len(hook) > _HOOK_TITLE_MAX:
             # 過長なLLM見出しは記事タイトルより情報量が多いので、捨てずに切り詰めを優先する
             fallback = _fallback_hook_title(hook) if hook else ""
             if len(fallback) < _HOOK_TITLE_MIN_USABLE:
-                fallback = _fallback_hook_title(na.get("title_ja", na.get("title", "")))
+                fallback = _fallback_hook_title(
+                    strip_title_brackets(na.get("title_ja", na.get("title", ""))))
             if hook:
                 logger.info("hook_title too long (%d chars) — using fallback: %s",
                             len(hook), fallback)

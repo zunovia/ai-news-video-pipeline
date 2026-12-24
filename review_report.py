@@ -22,6 +22,8 @@ import sys
 import unicodedata
 from pathlib import Path
 
+from title_rules import has_title_brackets
+
 logger = logging.getLogger(__name__)
 
 # 動画タイトルに残ってはいけない読みがな（script_generator.strip_reading_parens と同じ規則）
@@ -198,6 +200,8 @@ def preflight(date_str: str, config: dict, topics: list[dict] | None = None,
         else:
             if _READING_PARENS_RE.search(hook):
                 add("FAIL", i, "題名に読みがなのカッコ書き", hook)
+            if has_title_brackets(hook):
+                add("FAIL", i, "題名に【】", hook)
             n = len(hook)
             if n > _HOOK_TITLE_MAX or n < _HOOK_TITLE_MIN:
                 add("WARN", i, f"題名の長さが{_HOOK_TITLE_MIN}〜{_HOOK_TITLE_MAX}字の範囲外", f"{n}字: {hook}")
