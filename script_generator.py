@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 # 誤読が多発した（作(さく)る・賢(さとし)くなる・見逃(けんとう)せない等）ため廃止。
 
 from cleaning import cleaning_short
-from ruby_engine import annotate_ruby, strip_kanji_ruby
+from ruby_engine import annotate_ruby, normalize_english_readings, strip_kanji_ruby
 from title_rules import has_title_brackets, strip_title_brackets
 
 
@@ -195,7 +195,7 @@ _SENTENCE_SPLIT_RE = re.compile(r"(?<=[。！？!?])")
 def _tts_len(text: str) -> int:
     """セリフの読み上げ文字数（ルビ括弧・演出指示を除く）を返す."""
     from video_builder import serif_to_tts_text
-    return len(serif_to_tts_text(text or ""))
+    return len(serif_to_tts_text(normalize_english_readings(text or "")))
 
 
 def _trim_serif_to_limit(text: str, limit: int) -> str:
@@ -673,7 +673,8 @@ def _keep_readings(text: str, script_article: dict) -> str:
     """
     from slide_generator import _apply_ruby_dict, _extract_ruby_dict  # 循環import回避
     src = " ".join(str(script_article.get(k, "")) for k in ("intro", "explanation", "insight"))
-    return _apply_ruby_dict(text, _extract_ruby_dict(src))
+    return _apply_ruby_dict(normalize_english_readings(text),
+                            _extract_ruby_dict(normalize_english_readings(src)))
 
 
 def _same_text(field: str, fix, before) -> bool:
@@ -1457,7 +1458,7 @@ def generate_script(
     processed_lines = []
     for line in lines:
         if line.startswith("**セリフ**") or line.startswith("- **"):
-            processed_lines.append(add_ruby_to_text(strip_kanji_ruby(line)))
+            processed_lines.append(add_ruby_to_text(normalize_english_readings(strip_kanji_ruby(line))))
         else:
             processed_lines.append(line)
     script_md = "\n".join(processed_lines)

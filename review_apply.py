@@ -40,6 +40,7 @@ def plan_fixes(fixes: dict, script_md: str, meta: dict) -> tuple[str, dict, list
     from script_generator import (_HOOK_TITLE_MAX, _HOOK_TITLE_MIN_RETRY, _POINT_MAX,
                                   _POINTS_COUNT, _clean_point, add_ruby_to_text,
                                   strip_reading_parens)
+    from ruby_engine import normalize_english_readings
     from title_rules import has_title_brackets
 
     if not isinstance(fixes, dict):
@@ -109,7 +110,7 @@ def plan_fixes(fixes: dict, script_md: str, meta: dict) -> tuple[str, dict, list
             errors.append(f"serif[{k}]: old が台本に{count}回見つかった（ちょうど1回にする）: {old}")
             continue
         # 書かれたルビ（読みの手直し）は尊重し、無い漢字にだけ自動付与する
-        new_ruby = add_ruby_to_text(new)
+        new_ruby = add_ruby_to_text(normalize_english_readings(new))
         script_md = script_md.replace(old, new_ruby)
         changes.append(f"セリフ: {old} → {new_ruby}")
 

@@ -16,6 +16,8 @@ import base64
 
 import jinja2
 
+from ruby_engine import normalize_english_readings
+
 logger = logging.getLogger(__name__)
 
 # Expression image names and mapping
@@ -264,7 +266,8 @@ def parse_slides(script_path: Path) -> list[dict]:
         body = text[start:end]
 
         serif_match = _SERIF_TEXT_RE.search(body)
-        serif = serif_match.group(1) if serif_match else ""
+        # 手で直した台本でも読みの崩れが音声・字幕に出ないよう、ここでも整える
+        serif = normalize_english_readings(serif_match.group(1)) if serif_match else ""
 
         slides.append({
             "number": number,

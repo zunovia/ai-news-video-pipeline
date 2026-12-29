@@ -1750,6 +1750,49 @@ check("ルビ: 3日間 → みっかかん / 15日間 → にちかん",
 check("ルビ: 14日前 → よっかまえ（数字の読みを重ねない）", _ar("14日前に") == "14日前(よっかまえ)に", _ar("14日前に"))
 check("ルビ: 数字のない日は変えない", _ar("毎日") == "毎日(まいにち)" and _ar("前日") == "前日(ぜんじつ)")
 
+# --- 回帰 2026-12-28: 英語の読みの二重・中黒 ---
+from ruby_engine import normalize_english_readings as _ner
+from video_builder import serif_to_tts_text as _tts, serif_to_caption_text as _capt
+_r1, _r2 = _ner("フィジカルAI(フィジカルエーアイ)の展望"), _ner("「CLI Printing Press(シーエルアイ・プリンティング・プレス)」だよ")
+check("英語の読み: カタカナ部分を二重に読まない", _tts(_r1) == "フィジカルエーアイの展望" and _capt(_r1) == "フィジカルAIの展望", _r1)
+check("英語の読み: 「・」入りでもかっこが字幕に出ない",
+      _tts(_r2) == "「シーエルアイプリンティングプレス」だよ" and _capt(_r2) == "「CLI Printing Press」だよ", _r2)
+check("英語の読み: 数字入りの名前", _capt(_ner("LLM-jp-4.2(エルエルエム・ジェーピー・フォーテン・ツー)は")) == "LLM-jp-4.2は")
+_keep = ["Siri(シリ)が賢(かしこ)くなる", "フィジカルAI(エーアイ)", "トヨタ・ホンダ(日本)", "生成(せいせい)AI(エーアイ)", "データAI(データ)", ""]
+check("英語の読み: 正しい書き方は変えない", [_ner(x) for x in _keep] == _keep, repr([_ner(x) for x in _keep]))
+check("英語の読み: 2回通しても同じ", _ner(_r1) == _r1 and _ner(_r2) == _r2)
+check("英語の読み: 題名に使う annotate_ruby は普通のかっこを変えない", "(トヨタ・ホンダ)" in _ar("EV(トヨタ・ホンダ)の話"), _ar("EV(トヨタ・ホンダ)の話"))
+_say = {  # 書かれた読み: 音声が読む文
+    "CLI Printing Press(シーエルアイ プリンティング プレス)": "シーエルアイプリンティングプレス",
+    "Claude Code(クロード　コード)": "クロードコード", "Sam Altman(サム･アルトマン)": "サムアルトマン",
+    "生成AI(せいせいエーアイ)": "生成エーアイ", "生成(せいせい)AI(せいせいエーアイ)": "生成エーアイ",
+    "フィジカル AI(フィジカルエーアイ)": "フィジカル エーアイ", "フィジカル・AI(フィジカル・エーアイ)": "フィジカル・エーアイ",
+    "ChatGPT(チャット ジー ピー ティー)": "チャットジーピーティー", "OpenAI(オープン・エー・アイ)": "オープンエーアイ",
+    "GPT-5(ジー・ピー・ティー・ファイブ)": "ジーピーティーファイブ",
+    "GPT-5.5(ジーピーティー ファイブ ポイント ファイブ)": "ジーピーティーファイブポイントファイブ",
+    "Gemini 3.8 Live(ジェミニ・スリー・ポイント・エイト・ライブ)": "ジェミニスリーポイントエイトライブ",
+    "AI(エー・アイ)": "エーアイ", "OpenAI(オープン・エーアイ)": "オープンエーアイ"}
+_bad = {k: _tts(_ner(k)) for k, v in _say.items() if _tts(_ner(k)) != v or "(" in _capt(_ner(k))}
+check("英語の読み: 空白・中黒・漢字のあとの二重読み", not _bad, repr(_bad))
+_plain = ["EV(トヨタ・ホンダ)が値下げ", "大手2(グーグル・アップル)が提携"]
+check("英語の読み: 読みではないかっこは変えない", [_ner(x) for x in _plain] == _plain, repr([_ner(x) for x in _plain]))
+_all = list(_say) + _plain + ["エーAI(エーエーアイ)", "フィジカルAI(フィジカル)"]
+check("英語の読み: どれも2回通して同じ", all(_ner(_ner(x)) == _ner(x) for x in _all), repr([x for x in _all if _ner(_ner(x)) != _ner(x)]))
+import script_generator as _sg28
+check("英語の読み: 事実確認の修正に二重読みを移さない",
+      _sg28._keep_readings("生成AIも進むよ", {"intro": "フィジカルAI(フィジカルエーアイ)が来たよ"}) == "生成AI(エーアイ)も進むよ")
+check("英語の読み: 文字数は整えた後で数える", _sg28._tts_len("Sam Altman(サム・アルトマン)だ") == len("サムアルトマンだ"))
+import review_apply as _ra28
+_md28, _, _ = _ra28.plan_fixes({"serif": [{"old": "前の文だよ", "new": "ローカルAI(ローカルエーアイ)だよ"}]}, "**セリフ**: 「前の文だよ」", {"articles": [{}]})
+check("英語の読み: review_apply の修正文も整う", "ローカルAI(エーアイ)だよ" in _md28, _md28)
+import tempfile as _tf28
+with _tf28.TemporaryDirectory() as _td28:
+    _p28 = Path(_td28) / "s.md"
+    _p28.write_text("### スライド1：EV(トヨタ・ホンダ)の話\n**セリフ**: 「ローカルAI(ローカルエーアイ)だよ」\n", encoding="utf-8")
+    _s28 = _sgv.parse_slides(_p28)[0]
+    check("英語の読み: 台本の読み込みでセリフだけ整う（題名は変えない）",
+          _s28["serif"] == "ローカルAI(エーアイ)だよ" and _s28["title"] == "EV(トヨタ・ホンダ)の話", repr(_s28))
+
 # --- 2026-12-18: 写真だけを動かす（文字は止める） ---
 import json as _json, subprocess as _sp, tempfile as _tf
 import numpy as _np

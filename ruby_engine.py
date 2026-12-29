@@ -43,6 +43,23 @@ _KANJI_RUBY_STRIP_RE = re.compile(
     r"([一-鿿㐀-䶿々]+[ぁ-ん]*)[(（][ぁ-んァ-ヶー]+[)）]"
 )
 
+# 英語(読み)。直前に続くカタカナ（空白・中黒をはさんでもよい）と、区切り入りの読みも拾う
+# （normalize_english_readings 用）
+_ENG_READING_RE = re.compile(
+    r"(?P<pre>[ァ-ヶー]*)(?P<sep>[ \u3000・･]?)"
+    r"(?P<eng>[A-Za-z0-9][A-Za-z0-9_\s\-\.]*[A-Za-z0-9]|[A-Za-z0-9])"
+    r"(?P<open>[(（])(?P<yomi>[ぁ-んァ-ヶー][ぁ-んァ-ヶー・･ \u3000]*)(?P<close>[)）])"
+)
+_YOMI_SEP_RE = re.compile(r"[・･ \u3000]+")
+# 英語を語に分ける: "CLI Printing Press" → 3、"OpenAI" → 2、"LLM-jp-4.2" → 4
+_ENG_WORD_RE = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+")
+# アルファベット1文字と数の読み。「ジー・ピー・ティー・ファイブ」のように細かく区切られるので、
+# 区切りの数を数えるときは除く
+_SPELLED_PARTS = frozenset(
+    "エー ビー シー ディー イー エフ ジー エイチ エッチ アイ ジェー ジェイ ケー ケイ エル エム エヌ "
+    "オー ピー キュー アール エス ティー ユー ブイ ダブリュー エックス ワイ ゼット "
+    "ゼロ ワン ツー スリー フォー ファイブ シックス セブン エイト ナイン テン ポイント ドット ハイフン".split())
+
 # 小1-2で習う基本漢字（これのみで構成される語はルビ不要）
 _BASIC_KANJI = frozenset(
     "一二三四五六七八九十百千万円年月日時分秒上下左右中大小山川田"
@@ -62,6 +79,39 @@ def _kata_to_hira(text: str) -> str:
 
 def _is_kana(ch: str) -> bool:
     return "ぁ" <= ch <= "ん" or ch == "ー"
+
+
+def normalize_english_readings(text: str) -> str:
+    """英語の読みを、英語の部分だけの読み（区切りなし）に整える.
+
+    読みは直前の英数字だけに付くため、次の書き方だと音声や画面が崩れる（2026-12-28 発生）:
+      - フィジカルAI(フィジカルエーアイ)、生成AI(せいせいエーアイ)
+        → 音声が「フィジカルフィジカルエーアイ」のように二重になる
+      - CLI Printing Press(シーエルアイ・プリンティング・プレス)
+        → 「・」や空白があると読みと認識されず、かっこごと字幕に出る
+    区切りの数（1文字・数の読みは除く）が英語の語の数より多いもの（「EV(トヨタ・ホンダ)」など）は読みではない
+    とみなして変えない。セリフ向け（記事の題名には使わない）。「ジーGPU(ジージーピーユー)」のような特殊な形を除き、
+    何度通しても結果は変わらない。
+    """
+    src = text or ""
+
+    def _fix(m: re.Match) -> str:
+        pre, eng, yomi = m.group("pre"), m.group("eng"), m.group("yomi").strip(" \u3000・･")
+        parts = [p for p in _YOMI_SEP_RE.split(yomi) if p]
+        if (len(parts) > 1 and not (pre and parts[0] == pre)
+                and sum(p not in _SPELLED_PARTS for p in parts) > len(_ENG_WORD_RE.findall(eng))):
+            return m.group(0)
+        yomi = "".join(parts)
+        if not (eng == "AI" and yomi == "エーアイ"):
+            if pre and yomi.startswith(pre) and len(yomi) > len(pre):
+                yomi = yomi[len(pre):]
+            elif not pre and re.search(r"[一-鿿㐀-䶿々)）]$", src[:m.start()]):
+                # 漢字に続く英語: 先頭のひらがな（漢字の読み）を落とす
+                tail = re.fullmatch(r"[ぁ-ん]+([ァ-ヶー]{2,})", yomi)
+                if tail:
+                    yomi = tail.group(1)
+        return f"{pre}{m.group('sep')}{eng}{m.group('open')}{yomi}{m.group('close')}"
+    return _ENG_READING_RE.sub(_fix, src)
 
 
 def strip_kanji_ruby(text: str) -> str:
